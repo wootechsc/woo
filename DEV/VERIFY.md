@@ -267,7 +267,7 @@ Evolução de testes:
 | Integridade do diff | ✅ `git diff --check` |
 | Typecheck | ⚠️ iniciado, mas ficou sem saída por mais de 90s no Windows e foi interrompido |
 | Lint | ⚠️ processo ficou sem saída por mais de 30s no Windows |
-| Build da imagem `ghcr.io/fluowai/woochat` | ⏸️ Docker CLI/daemon indisponível |
+| Build da imagem `ghcr.io/wootechsc/woo` | ⏸️ Docker CLI/daemon indisponível |
 | Publicação/atualização Portainer | ⏸️ GitHub CLI não instalado/autenticado; workflow existente em `.github/workflows/deploy-portainer.yml` |
 # 2026-11-17 — Instâncias WAHA nomeadas e múltiplas por plano
 
