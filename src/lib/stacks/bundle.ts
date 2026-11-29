@@ -43,7 +43,7 @@ export interface StackSecrets {
 export interface StackBundleInput {
   resellerId: string;
   installationId: string;
-  /** Tag da imagem publicada pelo CI (ex.: ghcr.io/fluowai/woochat:latest). */
+  /** Tag da imagem publicada pelo CI (ex.: ghcr.io/wootechsc/woo:latest). */
   image: string;
   /** Host público da app (regra do Traefik). */
   host: string;

@@ -10,7 +10,7 @@ import {
 const BASE: StackBundleInput = {
   resellerId: '11111111-1111-4111-8111-111111111111',
   installationId: 'stack.acme.example',
-  image: 'ghcr.io/fluowai/woochat:latest',
+  image: 'ghcr.io/wootechsc/woo:latest',
   host: 'acme.wootech.com.br',
   siteUrl: 'https://acme.wootech.com.br',
   brandName: 'Acme CRM',
@@ -89,7 +89,7 @@ describe('renderStackBundle', () => {
   const bundle = renderStackBundle(BASE);
 
   it('points the app at the published image', () => {
-    expect(bundle.compose).toContain('image: ghcr.io/fluowai/woochat:latest');
+    expect(bundle.compose).toContain('image: ghcr.io/wootechsc/woo:latest');
   });
 
   it('routes the host through Traefik', () => {

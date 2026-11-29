@@ -3,7 +3,7 @@
 **Data da Auditoria:** 22 de Outubro de 2026  
 **Versão Auditada:** WooChat / Woodesk Comercial v0.8.0  
 **Perfil do Auditor:** Arquiteto de Software Sênior, Engenheiro Full-Stack & Especialista em SaaS Multitenant  
-**Repositório Base:** `https://github.com/fluowai/woochat` (derivado de `wacrm` por Arnas Donauskas, MIT License)  
+**Repositório Base:** `https://github.com/wootechsc/woo` (derivado de `wacrm` por Arnas Donauskas, MIT License)  
 **Status da Auditoria:** Concluída com Evidências de Código, Infraestrutura e Banco de Dados  
 
 ---
@@ -66,7 +66,7 @@ graph TD
 ```
 
 ### 2.1 Análise dos 9 Serviços em Produção
-1. **`woocrm-app` (Imagem: `ghcr.io/fluowai/woochat:latest`):** Aplicação Next.js 16 compilada em modo standalone, operando na porta interna 3000.
+1. **`woocrm-app` (Imagem: `ghcr.io/wootechsc/woo:latest`):** Aplicação Next.js 16 compilada em modo standalone, operando na porta interna 3000.
 2. **`woocrm-wa-akg` (Imagem: `ghcr.io/fluowai/woohubapi2:latest`):** Motor WhatsApp baseado no Baileys (Node 20), expondo API REST e WebSocket na porta 3001. Conecta-se diretamente ao Supabase sob o schema isolado `woohub`.
 3. **`woocrm-wacalls` (Imagem: `ghcr.io/fluowai/woocalls:latest`):** Daemon em linguagem Go para sinalização VoIP e intermediação WebRTC de áudio (porta 8080).
 4. **`woocrm-redis` (Imagem: `redis:7-alpine`):** Cache volátil, gerenciamento de locks distribuídos e pub/sub em memória com persistência AOF.

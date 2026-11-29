@@ -2,7 +2,7 @@
 # WooChat / Woodesk Comercial — Stack Swarm Oficial (Portainer Web UI)
 # Cluster Swarm: core.wootech.com.br (woo-core-01)
 # Rede Overlay Externa: woo-network (ID: 90dc9qtro0euu4ype94xoawb7)
-# Repositório Principal: https://github.com/fluowai/woochat
+# Repositório Principal: https://github.com/wootechsc/woo
 # Domínio Principal: https://woochat.wootech.com.br (e woocrm.wootech.com.br)
 # Motor WhatsApp: WAHA HTTP API
 # Motor VoIP: desativado durante a migração do provedor
@@ -15,7 +15,7 @@ services:
   # 1. Aplicação Principal: WooChat / CRM (Next.js 16 Standalone)
   # ----------------------------------------------------------------------------
   woocrm-app:
-    image: ghcr.io/fluowai/woochat:latest
+    image: ghcr.io/wootechsc/woo:latest
     networks:
       - woo-network
     depends_on:

@@ -29,7 +29,7 @@ import {
  * a plataforma nem com outra stack.
  */
 
-export const DEFAULT_STACK_IMAGE = 'hub.wootech.com.br/fluowai/woochat:latest';
+export const DEFAULT_STACK_IMAGE = 'hub.wootech.com.br/wootechsc/woo:latest';
 export const DEFAULT_LICENSE_DAYS = 365;
 export const DEFAULT_GRACE_DAYS = 7;
 

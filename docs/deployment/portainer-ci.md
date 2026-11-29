@@ -1,6 +1,6 @@
 # Deploy automático no Portainer (GitHub Actions)
 
-O repositório `fluowai/woochat` publica a aplicação num cluster Docker
+O repositório `wootechsc/woo` publica a aplicação num cluster Docker
 Swarm gerido pelo **Portainer** (core.wootech.com.br).
 
 O workflow `.github/workflows/deploy-portainer.yml` faz o ciclo completo:
@@ -11,7 +11,7 @@ push na main  →  build da imagem  →  push para o GHCR  →  API do Portainer
 
 1. **Build** — `docker buildx` constrói `wacrm-main/Dockerfile` (Next.js
    standalone) com cache do GitHub Actions.
-2. **Publicação** — a imagem vai para `ghcr.io/fluowai/woochat` com três
+2. **Publicação** — a imagem vai para `ghcr.io/wootechsc/woo` com três
    tags: `latest`, o SHA do commit e o nome da branch.
 3. **Deploy** — `scripts/portainer-deploy.sh` fala com a API do Portainer
    (2.39): prepara o compose de produção, **cria a stack se ela ainda não
@@ -102,7 +102,7 @@ DRY_RUN=1 \
 PORTAINER_URL=https://core.wootech.com.br \
 PORTAINER_API_KEY=fake \
 PORTAINER_ENDPOINT_ID=1 \
-STACK_IMAGE=ghcr.io/fluowai/woochat:teste \
+STACK_IMAGE=ghcr.io/wootechsc/woo:teste \
 STACK_ENV_FILE=./stack.env \
   bash scripts/portainer-deploy.sh
 ```

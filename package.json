@@ -5,13 +5,13 @@
   "description": "Woodesk Comercial — CRM de atendimento, automação e vendas pelo WhatsApp com IA, operável em SaaS, revenda e white label. Derivado do wacrm (MIT) da Wootech.",
   "license": "MIT",
   "author": "Wootech (fork de wacrm por Arnas Donauskas)",
-  "homepage": "https://github.com/ArnasDon/wacrm",
+  "homepage": "https://github.com/wootechsc/woo",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ArnasDon/wacrm.git"
+    "url": "git+https://github.com/wootechsc/woo.git"
   },
   "bugs": {
-    "url": "https://github.com/ArnasDon/wacrm/issues"
+    "url": "https://github.com/wootechsc/woo/issues"
   },
   "keywords": [
     "crm",
