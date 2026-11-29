@@ -37,6 +37,10 @@ updates:
       - dependency-name: "@tailwindcss/*"
       - dependency-name: prettier-plugin-tailwindcss
       - dependency-name: eslint-config-next
+      # eslint-plugin-react@7 currently supports ESLint through v9 only.
+      # Keep the compatible major until the plugin ecosystem adds ESLint 10 support.
+      - dependency-name: eslint
+        versions: [">=10.0.0"]
       - dependency-name: "@supabase/*"
         versions: [">=2.110.0"]
       - dependency-name: "@supabase/ssr"

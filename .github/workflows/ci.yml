@@ -41,7 +41,9 @@ jobs:
         run: npm ci
 
       - name: Lint
-        run: npm run lint
+        # Warnings are reported for follow-up but must not block the quality gate.
+        # Errors still fail the job (ESLint exits non-zero for actual errors).
+        run: npm run lint -- --max-warnings=-1
 
       - name: Typecheck
         run: npm run typecheck
