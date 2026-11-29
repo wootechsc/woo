@@ -18,7 +18,7 @@ function navigationFor(role: AccountRole, modules: readonly ModuleCode[] = []) {
 describe('company sidebar navigation', () => {
   it('groups enabled destinations in display order and links to implemented pages and tabs', () => {
     const modules = [
-      'inbox', 'crm', 'tasks', 'prospecting', 'calls', 'cadences',
+      'inbox', 'crm', 'tasks', 'prospecting', 'cadences',
       'broadcasts', 'automations', 'flows', 'ai_agents', 'real_estate',
     ] as const;
     const items = navigationFor('owner', modules);

@@ -319,7 +319,6 @@ export const vendasB2b: SegmentDefinition = {
     'prospecting',
     'cadences',
     'radar_cnpj',
-    'calls',
     'ai_agents',
     'automations',
     'flows',

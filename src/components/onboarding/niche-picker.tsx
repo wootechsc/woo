@@ -43,7 +43,6 @@ const MODULE_PREVIEW_LABELS: Partial<Record<ModuleCode, string>> = {
   prospecting: 'Prospecção',
   cadences: 'Cadências',
   radar_cnpj: 'Radar CNPJ',
-  calls: 'Chamadas',
   real_estate: 'ImobIA',
   medical_clinic: 'ClínicaIA',
   legal_services: 'AdvogadoIA',
