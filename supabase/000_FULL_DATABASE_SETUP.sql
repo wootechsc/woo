@@ -1,7 +1,7 @@
 -- ============================================================
 -- WOODESK COMERCIAL (WOOTECH) — SETUP COMPLETO DE BANCO DE DADOS
--- Gerado a partir das migrações 001 a 069+
--- Pode ser colado e executado diretamente no SQL Editor do Supabase
+-- Gerado a partir das migrações 001 a 050
+-- Pode ser executado diretamente no SQL Editor do Supabase
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -10560,6 +10560,37 @@ $$ LANGUAGE sql SECURITY DEFINER SET search_path = public;
 
 REVOKE ALL ON FUNCTION public.claim_ai_reply_slot_unlimited(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_ai_reply_slot_unlimited(uuid) TO service_role;
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 132_profiles_platform_rls.sql
+-- ------------------------------------------------------------
+-- Ensure authenticated users can always read their own profile, including
+-- platform members whose account context is still being resolved.
+DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
+DROP POLICY IF EXISTS profiles_select ON public.profiles;
+CREATE POLICY profiles_select ON public.profiles
+  FOR SELECT
+  USING (
+    auth.uid() = user_id
+    OR is_account_member(account_id)
+    OR is_platform_member('mega_admin')
+  );
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 133_authenticated_table_grants.sql
+-- ------------------------------------------------------------
+-- Supabase/PostgREST requires object privileges in addition to RLS.
+-- RLS remains the tenant/security boundary; these grants only allow the
+-- authenticated role to reach the policies for normal application tables.
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+
+-- Preserve the intentional hardening of the n8n connection/workflow tables.
+REVOKE SELECT ON public.n8n_connections, public.n8n_workflows FROM authenticated;
+
 
 
 -- ------------------------------------------------------------
