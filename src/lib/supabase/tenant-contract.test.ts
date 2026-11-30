@@ -144,4 +144,44 @@ describe('browser factory — woodesk-tenant cookie', () => {
       { url: 'https://env-struct.supabase.co', key: 'env-struct-anon-key' },
     ]);
   });
+
+  it('uses runtime config injected from the container stack when build-time env is empty', () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = '';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = '';
+    vi.stubGlobal('document', { cookie: '' });
+    vi.stubGlobal('window', {
+      __WOOCRM_RUNTIME_CONFIG__: {
+        supabaseUrl: 'https://stack-runtime.supabase.co',
+        supabaseAnonKey: 'stack-runtime-anon-key',
+      },
+    });
+
+    createBrowserFactory();
+
+    expect(captured).toEqual([
+      { url: 'https://stack-runtime.supabase.co', key: 'stack-runtime-anon-key' },
+    ]);
+  });
+
+  it('keeps tenant cookie precedence over runtime stack config', () => {
+    const value = encodeTenantCookie({
+      u: 'https://reseller-cookie.supabase.co',
+      a: 'reseller-cookie-anon-key',
+    });
+    vi.stubGlobal('document', {
+      cookie: `${TENANT_COOKIE_NAME}=${value}`,
+    });
+    vi.stubGlobal('window', {
+      __WOOCRM_RUNTIME_CONFIG__: {
+        supabaseUrl: 'https://stack-runtime.supabase.co',
+        supabaseAnonKey: 'stack-runtime-anon-key',
+      },
+    });
+
+    createBrowserFactory();
+
+    expect(captured).toEqual([
+      { url: 'https://reseller-cookie.supabase.co', key: 'reseller-cookie-anon-key' },
+    ]);
+  });
 });

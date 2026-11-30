@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { Figtree } from "next/font/google";
@@ -95,13 +96,29 @@ const THEME_BOOT_SCRIPT = `
 })();
 `;
 
+function buildRuntimeConfigScript(): string {
+  // Dynamic lookup via `env` prevents Next.js/Turbopack from inlining
+  // NEXT_PUBLIC_* at build time, so the container reads the Portainer
+  // stack environment variables at request time.
+  const env = process.env;
+  const clean = (val?: string) => (val ?? "").trim().replace(/^["']|["']$/g, "");
+  const payload = {
+    supabaseUrl: clean(env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL),
+    supabaseAnonKey: clean(env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY),
+  };
+  const serialized = JSON.stringify(payload).replace(/</g, "\\u003c");
+  return `window.__WOOCRM_RUNTIME_CONFIG__=${serialized};`;
+}
+
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await connection();
   const locale = await getLocale();
   const messages = await getMessages();
+  const runtimeConfigScript = buildRuntimeConfigScript();
 
   return (
     <html
@@ -119,6 +136,10 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        <script
+          id="runtime-config"
+          dangerouslySetInnerHTML={{ __html: runtimeConfigScript }}
+        />
         <Script
           id="theme-boot"
           strategy="beforeInteractive"
