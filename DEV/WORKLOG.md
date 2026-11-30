@@ -1,5 +1,13 @@
 # DEV/WORKLOG.md — o que mudou
 
+## 2026-11-30 — Painel operacional de automações
+
+- A aba Automações passou a usar traduções para métricas, busca, filtro e nomenclatura do motor.
+- Adicionado filtro por automações com falhas reais em `automation_logs`, mantendo o escopo RLS da conta.
+- Criada a migração aditiva `122_automation_observability.sql` com índices para status e data de execução.
+- Preservados Hermes, o formato atual do builder e a integração n8n existente.
+- Verificação: `git diff --check` e JSON das traduções aprovados; typecheck e `npm ci` não concluíram no ambiente desta sessão (sem saída por mais de dois minutos).
+
 ## 2026-11-30 — Agentes de IA não respondiam após atribuição automática
 
 - Corrigida a precedência do auto-reply: a atribuição round-robin (`assigned_agent_id`) não bloqueia mais um agente de IA explicitamente vinculado ao canal WhatsApp.

@@ -1002,6 +1002,7 @@
       "title": "자동화",
       "subtitle": "WhatsApp® 이벤트에 자동으로 반응하는 워크플로를 만드세요.",
       "create": "자동화 만들기",
+      "engine": "자동화 엔진",
       "retry": "다시 시도",
       "templatesTitle": "빠른 시작 템플릿",
       "emptyTitle": "아직 자동화가 없습니다",
@@ -1029,7 +1030,12 @@
         "duplicateError": "복제하지 못했습니다",
         "deleteError": "삭제하지 못했습니다"
       },
-      "loadFailed": "자동화를 불러오지 못했습니다"
+      "loadFailed": "자동화를 불러오지 못했습니다",
+      "searchPlaceholder": "자동화 검색...",
+      "searchLabel": "자동화 검색",
+      "filterLabel": "상태별 자동화 필터",
+      "metrics": {"total": "전체 자동화", "active": "활성", "executions": "실행", "failures": "최근 실패"},
+      "filters": {"all": "전체", "active": "활성", "paused": "일시 중지 또는 초안", "failed": "실패 있음"}
     },
     "edit": {
       "loading": "불러오는 중...",

@@ -1002,6 +1002,7 @@
       "title": "Automations",
       "subtitle": "Build workflows that react to WhatsApp® events automatically.",
       "create": "Create Automation",
+      "engine": "Automation engine",
       "retry": "Retry",
       "templatesTitle": "Quick-start templates",
       "emptyTitle": "No automations yet",
@@ -1029,7 +1030,12 @@
         "duplicateError": "Failed to duplicate",
         "deleteError": "Failed to delete"
       },
-      "loadFailed": "Failed to load automations"
+      "loadFailed": "Failed to load automations",
+      "searchPlaceholder": "Search automations...",
+      "searchLabel": "Search automations",
+      "filterLabel": "Filter automations by status",
+      "metrics": {"total": "Total automations", "active": "Active", "executions": "Executions", "failures": "Recent failures"},
+      "filters": {"all": "All", "active": "Active", "paused": "Paused or drafts", "failed": "With failures"}
     },
     "edit": {
       "loading": "Loading...",

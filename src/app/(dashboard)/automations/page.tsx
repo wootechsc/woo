@@ -82,7 +82,9 @@ function AutomationsPageContent() {
   const [pendingDelete, setPendingDelete] = useState<Automation | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [query, setQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "paused">("all")
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "paused" | "failed">("all")
+  const [failedCount, setFailedCount] = useState(0)
+  const [failedAutomationIds, setFailedAutomationIds] = useState<Set<string>>(new Set())
 
   const load = useCallback(async () => {
     try {
@@ -92,7 +94,19 @@ function AutomationsPageContent() {
         .select("*")
         .order("created_at", { ascending: false })
       if (fetchErr) throw fetchErr
-      setAutomations((data ?? []) as Automation[])
+      const rows = (data ?? []) as Automation[]
+      setAutomations(rows)
+      if (rows.length > 0) {
+        const { data: failedRows, count } = await supabase
+          .from("automation_logs")
+          .select("automation_id", { count: "exact" })
+          .eq("status", "failed")
+        setFailedCount(count ?? 0)
+        setFailedAutomationIds(new Set((failedRows ?? []).map((row) => row.automation_id)))
+      } else {
+        setFailedCount(0)
+        setFailedAutomationIds(new Set())
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("loadFailed"))
     }
@@ -179,7 +193,7 @@ function AutomationsPageContent() {
     const matchesQuery = !normalizedQuery ||
       `${automation.name} ${automation.description ?? ""}`.toLocaleLowerCase("pt-BR").includes(normalizedQuery)
     const matchesStatus = statusFilter === "all" ||
-      (statusFilter === "active" ? automation.is_active : !automation.is_active)
+      (statusFilter === "active" ? automation.is_active : statusFilter === "failed" ? failedAutomationIds.has(automation.id) : !automation.is_active)
     return matchesQuery && matchesStatus
   })
   const activeCount = automations.filter((automation) => automation.is_active).length
@@ -201,7 +215,7 @@ function AutomationsPageContent() {
             className="flex items-center gap-1.5"
           >
             <Zap className="h-4 w-4 text-primary" />
-            Woodesk Engine
+            {t("engine")}
           </Button>
           <GatedButton
             canAct={canCreate}
@@ -241,12 +255,12 @@ function AutomationsPageContent() {
       )}
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <SummaryCard label="Total de automações" value={automations.length} icon={Zap} />
-        <SummaryCard label="Ativas" value={activeCount} icon={Activity} />
-        <SummaryCard label="Execuções" value={executionCount} icon={Clock} />
+        <SummaryCard label={t("metrics.total")} value={automations.length} icon={Zap} />
+        <SummaryCard label={t("metrics.active")} value={activeCount} icon={Activity} />
+        <SummaryCard label={t("metrics.executions")} value={executionCount} icon={Clock} />
         <SummaryCard
-          label="Pendentes de revisão"
-          value={automations.filter((automation) => !automation.is_active).length}
+          label={t("metrics.failures")}
+          value={failedCount}
           icon={AlertTriangle}
         />
       </section>
@@ -257,8 +271,8 @@ function AutomationsPageContent() {
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar automações..."
-            aria-label="Buscar automações"
+            placeholder={t("searchPlaceholder")}
+            aria-label={t("searchLabel")}
             className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground outline-none transition focus:border-primary"
           />
         </div>
@@ -267,12 +281,13 @@ function AutomationsPageContent() {
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
-            aria-label="Filtrar automações por status"
+            aria-label={t("filterLabel")}
             className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary"
           >
-            <option value="all">Todas</option>
-            <option value="active">Ativas</option>
-            <option value="paused">Pausadas ou rascunhos</option>
+            <option value="all">{t("filters.all")}</option>
+            <option value="active">{t("filters.active")}</option>
+            <option value="paused">{t("filters.paused")}</option>
+            <option value="failed">{t("filters.failed")}</option>
           </select>
         </div>
       </section>

@@ -1002,6 +1002,7 @@
       "title": "Automatizaciones",
       "subtitle": "Crea flujos de trabajo que reaccionan automáticamente a eventos de WhatsApp®.",
       "create": "Crear automatización",
+      "engine": "Motor de automatizaciones",
       "retry": "Reintentar",
       "templatesTitle": "Plantillas de inicio rápido",
       "emptyTitle": "Aún no hay automatizaciones",
@@ -1029,7 +1030,12 @@
         "duplicateError": "Error al duplicar",
         "deleteError": "Error al eliminar"
       },
-      "loadFailed": "No se pudieron cargar las automatizaciones"
+      "loadFailed": "No se pudieron cargar las automatizaciones",
+      "searchPlaceholder": "Buscar automatizaciones...",
+      "searchLabel": "Buscar automatizaciones",
+      "filterLabel": "Filtrar automatizaciones por estado",
+      "metrics": {"total": "Total de automatizaciones", "active": "Activas", "executions": "Ejecuciones", "failures": "Fallos recientes"},
+      "filters": {"all": "Todas", "active": "Activas", "paused": "Pausadas o borradores", "failed": "Con fallos"}
     },
     "edit": {
       "loading": "Cargando...",
