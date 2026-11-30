@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   sendTypingIndicator: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
+    channelAgent: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
     claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
@@ -41,6 +42,25 @@ vi.mock('./admin-client', () => ({
           in: () => chain,
           limit: () =>
             Promise.resolve({ data: h.state.autoResponders, error: null }),
+        }
+        return chain
+      }
+      if (table === 'whatsapp_channels') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: () => Promise.resolve({ data: h.state.channelAgent ? { ai_agent_id: 'agent-1' } : null, error: null }),
+        }
+        return chain
+      }
+      if (table === 'ai_agent_presets') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          or: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          maybeSingle: () => Promise.resolve({ data: h.state.channelAgent, error: null }),
         }
         return chain
       }
@@ -98,6 +118,7 @@ beforeEach(() => {
     ai_reply_count: 0,
   }
   h.state.autoResponders = []
+  h.state.channelAgent = null
   h.state.claim = true
   h.state.updatePayload = null
   h.state.rpcCalls = []
@@ -173,6 +194,26 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.sendTypingIndicator).not.toHaveBeenCalled()
+  })
+
+  it('still replies when round-robin assigned the conversation but the channel has a bound AI agent', async () => {
+    h.state.conv = {
+      assigned_agent_id: 'agent-9',
+      ai_autoreply_disabled: false,
+      ai_reply_count: 0,
+      channel_id: 'channel-1',
+    }
+    h.state.channelAgent = {
+      name: 'Alex',
+      system_prompt: 'Atenda o cliente.',
+      is_active: true,
+    }
+
+    await dispatchInboundToAiReply(ARGS)
+
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
+    )
   })
 
   it('skips when auto-reply was disabled on this conversation', async () => {

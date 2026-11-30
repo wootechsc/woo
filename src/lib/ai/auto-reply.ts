@@ -109,7 +109,6 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       .eq('id', conversationId)
       .maybeSingle()
     if (convErr || !conv) return
-    if (conv.assigned_agent_id) return // human owns this thread
     if (conv.ai_autoreply_disabled) return // handed off / turned off
     if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
@@ -172,6 +171,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
         schedule_meeting?: boolean
       }
     } | null = null
+    let channelBoundAgent = false
 
     try {
       if (conv.channel_id) {
@@ -193,6 +193,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
 
           if (linkedAgent) {
             activeAgentPreset = linkedAgent as any
+            channelBoundAgent = true
           }
         }
 
@@ -210,6 +211,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
 
           if (channelAgent) {
             activeAgentPreset = channelAgent as any
+            channelBoundAgent = true
           }
         }
       }
@@ -259,6 +261,11 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
         console.warn('[ai auto-reply] agent preset lookup failed, falling back:', agentLookupErr)
       }
     }
+
+    // Round-robin assignment is also used for inbound conversations before
+    // the AI dispatcher runs. It must not suppress an agent explicitly bound
+    // to this WhatsApp channel, while a human-owned conversation still wins.
+    if (conv.assigned_agent_id && !channelBoundAgent) return
 
     // Resolve SDR persona and objection context
     let sdrContext:

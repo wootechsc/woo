@@ -1,5 +1,12 @@
 # DEV/WORKLOG.md — o que mudou
 
+## 2026-11-30 — Agentes de IA não respondiam após atribuição automática
+
+- Corrigida a precedência do auto-reply: a atribuição round-robin (`assigned_agent_id`) não bloqueia mais um agente de IA explicitamente vinculado ao canal WhatsApp.
+- Mantido o bloqueio de conversas atribuídas a atendimento humano quando não existe agente de IA vinculado ao canal.
+- Adicionado teste de regressão cobrindo conversa atribuída automaticamente com agente de IA vinculado.
+- Verificação: `git diff --check` aprovado; Vitest e ESLint bloqueados por dependências locais não resolvidas (`vitest/config` e `eslint/config`).
+
 ## 2026-11-29 — Base PWA e entrada mobile
 
 - Adicionado manifesto PWA com nome, ícones, tema, escopo e abertura em modo standalone.
