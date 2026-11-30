@@ -3275,3 +3275,10 @@ Formato: `[data] o quê · por quê · arquivos`.
   da sessão, executada na reconexão e na sincronização, sem exigir novo QR Code.
 - Mantido fallback compatível com versões antigas da WAHA que não suportam a
   atualização de sessão.
+
+# 2026-11-30 — Fallback de conta na sincronização WhatsApp
+
+- Corrigida a resposta `400` de `/api/whatsapp/sync` quando o papel autenticado
+  não consegue ler `profiles` durante a implantação dos grants.
+- O servidor agora resolve o perfil do próprio usuário autenticado pelo cliente
+  administrativo, mantendo o filtro por `authUser.id` e o isolamento da conta.

@@ -25,11 +25,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data: profile } = await supabase
+    let { data: profile } = await supabase
       .from('profiles')
       .select('id,account_id')
       .eq('id', authUser.id)
       .maybeSingle();
+
+    // The browser role may temporarily lack object privileges while grants are
+    // being deployed. Authentication is already established above; resolve
+    // only this user's account through the server-side client as a safe
+    // fallback so synchronization does not fail with a misleading 400.
+    if (!profile?.account_id) {
+      const { data: adminProfile } = await adminDb()
+        .from('profiles')
+        .select('id,account_id')
+        .eq('id', authUser.id)
+        .maybeSingle();
+      profile = adminProfile;
+    }
 
     const accountId = profile?.account_id;
     if (!accountId) {
