@@ -42,7 +42,7 @@ describe('company sidebar navigation', () => {
       const hrefs = navigationFor(role, modules).map(({ href }) => href);
       expect(hrefs).toEqual([
         '/inbox', '/notifications', '/settings/quick-replies',
-        '/contacts', '/agenda', '/woomaps',
+        '/contacts', '/agenda',
       ]);
     }
 

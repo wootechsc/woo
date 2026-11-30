@@ -187,12 +187,6 @@ export function buildCompanyNavItems({
       group: 'crm',
     });
   }
-  items.push({
-    href: '/woomaps',
-    label: 'WooMaps',
-    icon: Compass,
-    group: 'campaigns',
-  });
   if (hasActiveModule('cadences')) {
     items.push({
       href: '/cadences',
