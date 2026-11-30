@@ -222,11 +222,12 @@ export async function POST(request: Request) {
       .select('id,name')
       .eq('account_id', ctx.accountId);
 
-    const existingStaffRows = (existingStaffList ?? []) as Array<{ id: string; name: string }>;
-    const existingStaffById = new Map(
+    type ExistingStaff = { id: string; name: string };
+    const existingStaffRows = (existingStaffList ?? []) as ExistingStaff[];
+    const existingStaffById = new Map<string, ExistingStaff>(
       existingStaffRows.map((st) => [st.id, st] as const)
     );
-    const existingStaffByName = new Map(
+    const existingStaffByName = new Map<string, ExistingStaff>(
       existingStaffRows.map((st) => [st.name.toLowerCase(), st] as const)
     );
 
@@ -237,13 +238,14 @@ export async function POST(request: Request) {
       requestedServiceNames?: string[];
     }> = [];
 
-    type ExistingStaff = { id: string; name: string };
     for (const raw of staff as Array<Record<string, unknown>>) {
       const name = String(raw.name ?? '').trim();
       if (!name) continue;
+      const matchedById = raw.id
+        ? existingStaffById.get(String(raw.id))
+        : undefined;
       const matched: ExistingStaff | undefined =
-        (raw.id && existingStaffById.get(String(raw.id))) ||
-        existingStaffByName.get(name.toLowerCase());
+        matchedById || existingStaffByName.get(name.toLowerCase());
 
       const payload = {
         account_id: ctx.accountId,
