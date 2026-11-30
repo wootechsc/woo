@@ -3141,3 +3141,13 @@ Formato: `[data] o quê · por quê · arquivos`.
 - Validação: `npm run typecheck` passou.
 - Próxima etapa: empacotar o serviço Rastro do Garimpo na stack Docker e transportar as capacidades de prévias, lista negra, skills e cobrança para o modelo multi-tenant do WACRM.
 
+## 2026-11-29 — Diagnóstico de imagem GHCR no Portainer
+
+- A falha `failed to resolve reference "ghcr.io/wootechsc/woo:latest": not found`
+  ocorre porque o pacote GHCR é privado e o pull manual do Portainer não tinha
+  credenciais/uma tag publicada configurada.
+- As stacks `docker-compose.portainer.yml` e `docker-compose.portainer.keys.yml`
+  passaram a aceitar `WOOCRM_IMAGE`, permitindo usar a tag imutável `sha-*`
+  produzida pelo workflow de deploy. A documentação agora registra o cadastro
+  do `ghcr.io` no Portainer com PAT de `read:packages`.
+

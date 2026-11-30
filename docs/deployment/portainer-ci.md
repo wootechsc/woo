@@ -91,6 +91,21 @@ Settings → Secrets and variables → Actions → **Variables** tab.
 - **Manual**: separador *Actions* → *Deploy (Portainer)* → **Run workflow**
   (o campo opcional `stack_image` publica uma tag específica).
 
+### Stack criada manualmente no Portainer
+
+Não cole a stack sem configurar o registry. O pacote `ghcr.io/wootechsc/woo`
+é privado por padrão e o Docker apresenta `not found` quando tenta puxá-lo sem
+autenticação. Registe `ghcr.io` em *Registries* no Portainer usando um PAT do
+GitHub com `read:packages` e defina a variável `WOOCRM_IMAGE` da stack para a
+tag SHA publicada pelo workflow, por exemplo:
+
+```text
+ghcr.io/wootechsc/woo:sha-<GITHUB_SHA>
+```
+
+As stacks oficiais agora aceitam `${WOOCRM_IMAGE}`; isso permite trocar a
+versão no Portainer sem editar o YAML e evita depender de `latest`.
+
 ---
 
 ## 4. Testar o script sem publicar

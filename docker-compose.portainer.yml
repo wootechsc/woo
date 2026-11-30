@@ -15,7 +15,10 @@ services:
   # 1. Aplicação Principal: WooChat / CRM (Next.js 16 Standalone)
   # ----------------------------------------------------------------------------
   woocrm-app:
-    image: ghcr.io/wootechsc/woo:latest
+    # For manual Portainer deployments, set WOOCRM_IMAGE to a tag that was
+    # published by the Deploy (Portainer) workflow. The SHA tag is preferred
+    # because `latest` can point at an unpublished or stale manifest.
+    image: ${WOOCRM_IMAGE:-ghcr.io/wootechsc/woo:latest}
     networks:
       - woo-network
     depends_on:
