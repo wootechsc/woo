@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  normalizePhone,
   parseInternationalPhone,
   phonesMatch,
+  normalizeBrazilianWhatsappPhone,
 } from "@/lib/whatsapp/phone-utils";
 
 /**
@@ -19,7 +19,7 @@ import {
 
 /** Canonical de-dup key for a phone string (digits only). */
 export function normalizeKey(phone: string): string {
-  return normalizePhone(phone);
+  return normalizeBrazilianWhatsappPhone(phone);
 }
 
 /** Minimal shape we need back from a contacts lookup. */
@@ -41,7 +41,7 @@ export async function findExistingContact(
   accountId: string,
   phone: string,
 ): Promise<ExistingContact | null> {
-  const normalized = normalizePhone(phone);
+  const normalized = normalizeBrazilianWhatsappPhone(phone);
   if (!normalized) return null;
 
   const suffix = normalized.length >= 8 ? normalized.slice(-8) : normalized;
@@ -55,7 +55,7 @@ export async function findExistingContact(
   if (error || !data) return null;
 
   return (
-    (data as ExistingContact[]).find((c) => phonesMatch(c.phone, phone)) ?? null
+    (data as ExistingContact[]).find((c) => phonesMatch(c.phone, normalized)) ?? null
   );
 }
 
@@ -101,7 +101,8 @@ export function dedupeByPhone<T extends { phone: string }>(
   let invalid = 0;
 
   for (const row of rows) {
-    const key = parseInternationalPhone(row.phone);
+    const parsed = parseInternationalPhone(row.phone);
+    const key = parsed ? normalizeBrazilianWhatsappPhone(parsed) : null;
     if (!key) {
       invalid++;
       continue;

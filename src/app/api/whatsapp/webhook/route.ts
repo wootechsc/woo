@@ -27,6 +27,8 @@ import { resolveNextRoundRobinAgent } from '@/lib/routing/round-robin'
 import { handleIncomingLeadReply } from '@/lib/cadences/stop-on-reply'
 import { dispatchInboundToEngine } from '@/lib/engine/inbound'
 import { transcribeAudio } from '@/lib/voice/voicebox-client'
+import { classifyConversationAndTagContact } from '@/lib/ai/contact-classification'
+import { normalizeBrazilianWhatsappPhone } from '@/lib/whatsapp/phone-utils'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -1070,6 +1072,14 @@ async function processMessage(
     }).catch((err) => console.error('[automations] dispatch failed:', err))
   }
 
+  await classifyConversationAndTagContact({
+    db: supabaseAdmin(),
+    accountId,
+    contactId: contactRecord.id,
+    conversationId: conversation.id,
+    userId: configOwnerUserId,
+  }).catch((error) => console.warn('[webhook] contact classification failed:', error))
+
   // AI auto-reply. Runs only for plain-text inbound the deterministic
   // flow runner did NOT consume (flows win over the LLM), and only when
   // the account has enabled it. Awaited inside `after()` (same reason as
@@ -1405,6 +1415,12 @@ async function findOrCreateContact(
   configOwnerUserId: string,
   identity: WaIdentity
 ): Promise<ContactOutcome | null> {
+  identity = {
+    ...identity,
+    phone: identity.phone
+      ? normalizeBrazilianWhatsappPhone(identity.phone)
+      : identity.phone,
+  }
   // BSUID first when we have one. It's stable per (user, business
   // portfolio) and, unlike the phone number, Meta will keep sending it
   // — so it's the key that survives a customer adopting a username.

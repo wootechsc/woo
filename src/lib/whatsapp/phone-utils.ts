@@ -17,6 +17,16 @@ export function normalizePhone(phone: string): string {
   return phone.replace(/\D/g, '')
 }
 
+/** Canonical WhatsApp key for Brazilian numbers: always include the mobile
+ * ninth digit after the DDD. Non-Brazilian numbers are left untouched. */
+export function normalizeBrazilianWhatsappPhone(phone: string): string {
+  const digits = normalizePhone(phone)
+  if (!digits.startsWith('55')) return digits
+  const national = digits.slice(2)
+  if (national.length === 10) return `55${national.slice(0, 2)}9${national.slice(2)}`
+  return digits
+}
+
 /**
  * Compare two phone numbers accounting for trunk prefix differences.
  * e.g. "370063949836" (with trunk 0) matches "37063949836" (without trunk 0)

@@ -27,10 +27,17 @@ aquele reseller.
 - Portal da revenda não exibe mais a aba de geração de stacks/licenças.
 - A resolução existente por `tenant_hosts` continua usando as credenciais
   criptografadas de Supabase/MinIO da revenda.
+- `tenant_hosts.account_id` permite que um domínio ativo seja associado a uma
+  empresa específica da revenda; quando nulo, o domínio representa o portal da
+  revenda.
+- Hosts públicos desconhecidos não fazem fallback para o control plane: o
+  proxy responde `421 Misdirected Request` até que o host esteja ativo.
+- A troca de domínio é uma promoção: o host anterior permanece ativo enquanto
+  o novo está `pending` e só é desativado após confirmação do edge.
 
 ## Próximas fases obrigatórias
 
-1. Criar provisioning hospedado idempotente após confirmação da assinatura.
+1. Integrar o provisioning hospedado idempotente ao ciclo de assinatura.
 2. Criar health check/revalidação das credenciais sem expor secrets.
 3. Configurar o serviço interno apontado por `EDGE_DOMAIN_PROVISIONER_URL` para
    atualizar a configuração dinâmica do Traefik/Portainer e aguardar o ACME.

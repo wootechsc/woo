@@ -161,7 +161,7 @@ describe('POST /api/whatsapp/sync', () => {
     state.conversations = [];
   });
 
-  it('syncs direct and group chats from WAHA into contacts and conversations', async () => {
+  it('syncs only direct chats from WAHA into contacts and conversations', async () => {
     const { POST } = await import('./route');
     const req = new NextRequest('http://localhost:3000/api/whatsapp/sync', {
       method: 'POST',
@@ -171,19 +171,10 @@ describe('POST /api/whatsapp/sync', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
-    expect(body.synced).toBe(4);
+    expect(body.synced).toBe(2);
     expect(body.instances).toBe(2);
 
-    // Verify group contact was created with company='Grupo WhatsApp' and phone ending with @g.us
-    const groupContact = state.contacts.find((c) => String(c.phone).includes('@g.us'));
-    expect(groupContact).toBeDefined();
-    expect(groupContact).toMatchObject({
-      account_id: 'acct-1',
-      name: 'Grupo VIP',
-      phone: '120363405489123766@g.us',
-      company: 'Grupo WhatsApp',
-      avatar_url: 'https://cdn.example.com/pic.jpg',
-    });
+    expect(state.contacts.some((c) => String(c.phone).includes('@g.us'))).toBe(false);
 
     // Verify conversation was created
     expect(state.conversations).toHaveLength(2);

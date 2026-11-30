@@ -46,7 +46,18 @@ export async function provisionResellerDomain(input: {
     if (!response.ok) {
       return { status: 'failed', message: `edge respondeu HTTP ${response.status}` };
     }
-    return { status: 'active' };
+    const responseBody = (await response.json().catch(() => null)) as {
+      status?: unknown;
+      message?: unknown;
+    } | null;
+    const status = responseBody?.status;
+    if (status === 'pending' || status === 'failed') {
+      return {
+        status,
+        message: typeof responseBody?.message === 'string' ? responseBody.message : undefined,
+      };
+    }
+    return { status: 'active', message: typeof responseBody?.message === 'string' ? responseBody.message : undefined };
   } catch (error) {
     return {
       status: 'failed',

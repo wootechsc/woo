@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags';
 import { addContactTagAndDispatch } from '@/lib/contacts/tag-events';
-import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import { normalizeBrazilianWhatsappPhone, parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 
 /** Row select that embeds the contact's tags for serialization. */
 export const CONTACT_SELECT = '*, contact_tags(tags(*))';
@@ -117,7 +117,8 @@ export async function findOrCreateContact(
   // code is explicit. A national-format number ("4155551212") would
   // otherwise be persisted and then misdelivered on every later send
   // (issue #586).
-  const sanitized = parseInternationalPhone(input.phone);
+  const parsed = parseInternationalPhone(input.phone);
+  const sanitized = parsed ? normalizeBrazilianWhatsappPhone(parsed) : null;
   if (!sanitized) {
     throw new ContactError(
       "'phone' must be an international phone number with a leading + and country code (e.g. +14155550123)",

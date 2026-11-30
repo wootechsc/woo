@@ -38,32 +38,70 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'check_availability',
+      description:
+        'Consulta os serviços, profissionais e horários realmente disponíveis na agenda nativa do negócio para uma data (YYYY-MM-DD). Use SEMPRE antes de confirmar um horário com o cliente.',
+      parameters: {
+        type: 'object',
+        properties: {
+          date: {
+            type: 'string',
+            description: "Data desejada no formato YYYY-MM-DD (ex: '2026-12-07')",
+          },
+          service_name: {
+            type: 'string',
+            description: 'Nome do serviço ou procedimento desejado (opcional)',
+          },
+          staff_name: {
+            type: 'string',
+            description: 'Nome do profissional / médico / mecânico preferido (opcional)',
+          },
+        },
+        required: ['date'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'schedule_meeting',
       description:
-        'Agenda uma reunião comercial ou atendimento com o cliente no calendário do CRM.',
+        'Agenda um atendimento, consulta, serviço ou reunião com o cliente na agenda nativa do CRM, vinculando serviço, profissional, recurso e campos específicos do nicho.',
       parameters: {
         type: 'object',
         properties: {
           title: {
             type: 'string',
-            description: "Título da reunião (ex: 'Reunião de Apresentação com Carlos')",
+            description: "Título do agendamento (ex: 'Troca de Óleo - João' ou 'Consulta Dermatologia - Maria')",
           },
           scheduled_start: {
             type: 'string',
             description:
-              "Data e hora de início no formato ISO 8601 (ex: '2026-11-19T14:30:00Z')",
+              "Data e hora de início no formato ISO 8601 (ex: '2026-12-07T14:30:00-03:00')",
           },
           duration_minutes: {
             type: 'number',
-            description: 'Duração estimada da reunião em minutos (padrão 30)',
+            description: 'Duração em minutos (opcional se service_name for informado)',
+          },
+          service_name: {
+            type: 'string',
+            description: 'Nome do serviço cadastrado na agenda (opcional)',
+          },
+          staff_name: {
+            type: 'string',
+            description: 'Nome do profissional / médico / mecânico (opcional)',
+          },
+          custom_data: {
+            type: 'object',
+            description: 'Campos específicos do nicho coletados do cliente (ex: {"placa": "ABC-1234", "modelo": "Corolla"} ou {"convenio": "Unimed"})',
           },
           meeting_url: {
             type: 'string',
-            description: 'Link da reunião (Google Meet, Cal.com ou link da empresa)',
+            description: 'Link da reunião online, se aplicável',
           },
           notes: {
             type: 'string',
-            description: 'Anotações sobre a necessidade e interesses do cliente',
+            description: 'Anotações sobre a necessidade, sintomas ou observações do cliente',
           },
         },
         required: ['title', 'scheduled_start'],
@@ -171,7 +209,8 @@ export function formatToolsDescription(): string {
     'FERRAMENTAS AUTÔNOMAS DISPONÍVEIS:',
     '- Para classificar a conversa: [[ACTION:classify_conversation {"classification":"contact|opportunity", "confidence":0.0, "commercial_signal":false, "reason":"...", "lifecycle":"reactivation"}]]',
     'Você pode executar ações no CRM incluindo no final da sua resposta uma tag de ação com JSON:',
-    '- Para agendar reunião: [[ACTION:schedule_meeting {"title": "Reunião com Nome", "scheduled_start": "YYYY-MM-DDTHH:MM:SSZ"}]]',
+    '- Para consultar horários livres na agenda: [[ACTION:check_availability {"date": "YYYY-MM-DD", "service_name": "opcional"}]]',
+    '- Para agendar atendimento/consulta/serviço: [[ACTION:schedule_meeting {"title": "Serviço com Nome", "scheduled_start": "YYYY-MM-DDTHH:MM:SS-03:00", "service_name": "opcional", "staff_name": "opcional", "custom_data": {}}]]',
     '- Para qualificar BANT: [[ACTION:qualify_lead {"need_summary": "...", "budget_status": "identified|approved|unknown", "authority_status": "decision_maker|unknown"}]]',
     '- Para mudar estágio do CRM: [[ACTION:update_crm_stage {"stage_name": "Qualificado|Reunião Agendada"}]]',
     '- Para transferir a humano: [[ACTION:transfer_to_human {"reason": "motivo da transferência"}]]',

@@ -49,6 +49,7 @@ import {
   SlidersHorizontal,
   Filter,
   X,
+  MessageCircle,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
@@ -57,6 +58,7 @@ import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { useTranslations } from 'next-intl';
+import { normalizeBrazilianWhatsappPhone } from '@/lib/whatsapp/phone-utils';
 
 const PAGE_SIZE = 25;
 
@@ -664,6 +666,17 @@ export default function ContactsPage() {
                           align="end"
                           className="bg-popover border-border"
                         >
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const phone = normalizeBrazilianWhatsappPhone(contact.phone);
+                              window.open(`https://wa.me/${phone}`, '_blank', 'noopener,noreferrer');
+                            }}
+                            className="text-popover-foreground focus:bg-muted focus:text-foreground"
+                          >
+                            <MessageCircle className="size-4" />
+                            Iniciar conversa
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={(e) => {
                               e.stopPropagation();

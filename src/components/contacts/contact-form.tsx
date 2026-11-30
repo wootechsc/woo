@@ -12,7 +12,7 @@ import {
   isUniqueViolation,
   type ExistingContact,
 } from '@/lib/contacts/dedupe';
-import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import { normalizeBrazilianWhatsappPhone, parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 import {
   Dialog,
   DialogContent,
@@ -161,6 +161,7 @@ export function ContactForm({
     }
 
     setSaving(true);
+    const canonicalPhone = normalizeBrazilianWhatsappPhone(phone);
 
     try {
       const {
@@ -177,7 +178,7 @@ export function ContactForm({
           .from('contacts')
           .update({
             name: name.trim() || null,
-            phone: phone.trim(),
+            phone: canonicalPhone,
             email: email.trim() || null,
             company: company.trim() || null,
             updated_at: new Date().toISOString(),
@@ -191,7 +192,7 @@ export function ContactForm({
             user_id: user.id,
             account_id: accountId,
             name: name.trim() || null,
-            phone: phone.trim(),
+            phone: canonicalPhone,
             email: email.trim() || null,
             company: company.trim() || null,
           })

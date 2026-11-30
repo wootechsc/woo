@@ -3175,3 +3175,61 @@ Formato: `[data] o quê · por quê · arquivos`.
   produzida pelo workflow de deploy. A documentação agora registra o cadastro
   do `ghcr.io` no Portainer com PAT de `read:packages`.
 
+## 2026-11-30 — Correção de reprodução de áudios recebidos
+
+- Corrigidas as rotas autenticadas de mídia Meta e WAHA para suportarem requisições HTTP `Range`, necessárias para o streaming de `<audio>` sem reiniciar o buffer.
+- Adicionado `src/lib/media/range-response.ts` com respostas `206 Partial Content`, `Content-Range`, `Content-Length` e validação de faixas inválidas.
+- Adicionado teste de regressão em `src/lib/media/range-response.test.ts` cobrindo resposta completa, faixas abertas, faixas por sufixo e erro `416`.
+- `git diff --check`: aprovado. Testes automatizados não puderam ser executados porque `vitest` não está instalado/resolvido no `node_modules` atual.
+
+## 2026-11-30 — Barra de filtros da Caixa de Entrada mais limpa
+
+- Removidos os contadores numéricos dos filtros “Conversas”, “Grupos” e “Todas” em `src/components/inbox/conversation-list.tsx`.
+- Mantidos os nomes e ícones como foco visual, evitando truncamento e sensação de layout achatado em listas estreitas.
+
+## 2026-11-30 — Hardening de tenancy e domínios white-label hospedados
+
+- Hosts públicos desconhecidos agora falham fechado com HTTP 421 no proxy e não
+  fazem fallback silencioso para o banco central.
+- Branding público exige `tenant_hosts.status = 'active'`.
+- A troca de domínio preserva o host antigo até o novo ser provisionado como
+  ativo; hosts anteriores passam a `disabled` somente após confirmação.
+- `tenant_hosts` ganhou `account_id` opcional para suportar domínio por cliente
+  sem quebrar o domínio de portal da revenda.
+- O resolver passa a propagar `accountId` e o provisionador aceita respostas
+  explícitas `pending`/`failed` do edge.
+- Migrações aditivas: `129_host_account_scope.sql` e
+  `130_host_lifecycle_constraints.sql`.
+
+## 2026-11-30 — Migrações white-label aplicadas no Supabase
+
+- Aplicadas no banco remoto as migrações `129_host_account_scope.sql` e
+  `130_host_lifecycle_constraints.sql` usando conexão direta PostgreSQL.
+- Confirmados no banco: colunas `account_id`, `status`, `last_error`,
+  `provisioned_at` e `updated_at` em `tenant_hosts`.
+- Confirmados os índices `idx_tenant_hosts_account` e
+  `uq_active_reseller_host_scope`.
+- Confirmados os dois registros em `_woodesk_migrations`.
+
+
+## 2026-11-30 — Contatos individuais, 9º dígito e classificação FreeLLM
+
+- O sync WAHA e o webhook ignoram grupos; a migração 127 remove grupos legados e canoniza números brasileiros com o 9º dígito.
+- A deduplicação/API de contatos persistem a forma canônica e a lista ganhou o botão Iniciar conversa.
+- Mensagens recebidas em Meta/WAHA acionam classificação FreeLLM incluindo transcrições de áudio, com tags familiar, pessoal, cliente e fornecedor.
+- Bundle supabase/000_FULL_DATABASE_SETUP.sql regenerado.
+
+## 2026-11-30 — Controle de atendimento humano e agente de IA por conversa
+
+- Corrigido o webhook WAHA para não atribuir automaticamente o atendente humano
+  quando o canal possui um agente de IA vinculado.
+- Ao vincular um agente de IA a uma instância, conversas do canal deixam de ficar
+  presas ao atendente padrão e são reativadas para o agente automático.
+- Adicionado handoff determinístico quando o cliente solicita explicitamente
+  falar com uma pessoa, atendente ou humano, atribuindo a conversa ao fallback
+  humano e pausando a IA.
+- Mantido o controle existente no Inbox para assumir o atendimento e para
+  **Ativar IA novamente**, liberando a atribuição humana e zerando o contador da
+  conversa.
+- Verificação: `npm run typecheck` aprovado; testes focados executados sem saída
+  do runner nesta sessão, exigindo confirmação no ambiente de CI/homologação.

@@ -19,6 +19,7 @@ export interface TenantContext {
   host: string;
   kind: TenantKind;
   resellerId: string | null;
+  accountId: string | null;
   supabaseUrl: string;
   anonKey: Secret<string>;
   storageProvider: 'supabase' | 'minio';
@@ -28,6 +29,7 @@ export interface TenantContext {
 interface TenantHostRow {
   host: string;
   reseller_id: string | null;
+  account_id?: string | null;
   kind: TenantKind;
   status?: 'pending' | 'active' | 'failed' | 'disabled' | null;
 }
@@ -48,6 +50,26 @@ export function hashUrl(url: string): string {
 
 export function normalizeHost(host: string): string {
   return host.trim().toLowerCase().replace(/\.$/, '').replace(/:\d+$/, '');
+}
+
+function hostsFromUrls(): Set<string> {
+  const hosts = new Set<string>();
+  for (const value of [process.env.SITE_URL, process.env.NEXT_PUBLIC_SITE_URL, process.env.NEXT_PUBLIC_APP_URL]) {
+    if (!value) continue;
+    try {
+      hosts.add(normalizeHost(new URL(value).host));
+    } catch {
+      // Optional environment values are ignored when malformed.
+    }
+  }
+  return hosts;
+}
+
+export function isPlatformHost(host: string): boolean {
+  const key = normalizeHost(host);
+  if (!key) return true;
+  if (key === 'localhost' || key.endsWith('.localhost') || key === '127.0.0.1') return true;
+  return hostsFromUrls().has(key);
 }
 
 export function __clearTenantResolverCacheForTests(): void {
@@ -107,7 +129,7 @@ async function loadHostRow(key: string): Promise<TenantHostRow | null | 'error'>
   try {
     const { data, error } = await resellerAdminClient()
       .from('tenant_hosts')
-      .select('host, reseller_id, kind, status')
+      .select('host, reseller_id, account_id, kind, status')
       .eq('host', key)
       .maybeSingle();
     if (error) {
@@ -136,6 +158,7 @@ function resolvePlatformContext(key: string): TenantContext | null {
     host: key,
     kind: 'platform',
     resellerId: null,
+    accountId: null,
     supabaseUrl,
     anonKey: new Secret(anonKey),
     storageProvider: 'supabase',
@@ -145,6 +168,7 @@ function resolvePlatformContext(key: string): TenantContext | null {
 async function resolveResellerContext(
   key: string,
   resellerId: string,
+  accountId: string | null,
 ): Promise<TenantContext | null> {
   try {
     const dataSource = await getDataSource(resellerId);
@@ -161,6 +185,7 @@ async function resolveResellerContext(
       host: key,
       kind: 'reseller',
       resellerId,
+    accountId,
       supabaseUrl: dataSource.supabaseUrl,
       anonKey: dataSource.supabaseAnonKey,
       storageProvider: dataSource.storageProvider,
@@ -219,7 +244,7 @@ export async function resolveTenantByHost(
       writeCache(key, null);
       return null;
     }
-    context = await resolveResellerContext(key, row.reseller_id);
+    context = await resolveResellerContext(key, row.reseller_id, row.account_id ?? null);
   }
 
   if (!context) {
@@ -233,6 +258,9 @@ export async function resolveTenantByHost(
 
 export async function resolveSupabaseConnection(host: string) {
   const tenant = await resolveTenantByHost(host);
+  if (!tenant && normalizeHost(host) && !isPlatformHost(host)) {
+    throw new Error('TENANT_HOST_UNRESOLVED');
+  }
   return {
     url: cleanEnv(tenant?.supabaseUrl ?? process.env.NEXT_PUBLIC_SUPABASE_URL),
     anonKey: cleanEnv(tenant?.anonKey.reveal() ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),

@@ -8,7 +8,7 @@ import {
   TENANT_HEADER_SUPABASE_URL,
   encodeTenantCookie,
 } from '@/lib/tenancy/tenant-propagation';
-import { resolveTenantByHost } from '@/lib/tenancy/tenant-resolver';
+import { isPlatformHost, resolveTenantByHost } from '@/lib/tenancy/tenant-resolver';
 
 const PROTECTED_PATHS = [
   '/dashboard',
@@ -61,6 +61,12 @@ export async function proxy(request: NextRequest) {
   }
 
   const tenant = await resolveTenantByHost(request.headers.get('host') ?? '');
+  if (!tenant && !isPlatformHost(host)) {
+    return NextResponse.json(
+      { error: 'Este domínio não está configurado ou ainda não está pronto.' },
+      { status: 421 },
+    );
+  }
   const tenantConfig =
     tenant && tenant.kind === 'reseller' && tenant.resellerId
       ? { resellerId: tenant.resellerId, url: tenant.supabaseUrl, anonKey: tenant.anonKey.reveal() }

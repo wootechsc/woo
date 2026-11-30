@@ -28,15 +28,18 @@ function normalizeDomain(value: unknown): string {
   return domain;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const ctx = await requireResellerSuperAdmin();
-    const { data, error } = await resellerAdminClient()
+    const accountId = new URL(request.url).searchParams.get('account_id');
+    let query = resellerAdminClient()
       .from('tenant_hosts')
       .select('host, status, last_error, provisioned_at')
       .eq('reseller_id', ctx.resellerId)
-      .eq('kind', 'reseller')
-      .maybeSingle();
+      .eq('kind', 'reseller');
+    if (accountId) query = query.eq('account_id', accountId);
+    else query = query.is('account_id', null);
+    const { data, error } = await query.order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (error) throw error;
     return NextResponse.json({
       domain: data?.host ?? null,
@@ -59,30 +62,40 @@ export async function PUT(request: Request) {
     if (!limit.success) return rateLimitResponse(limit);
     const body = (await request.json().catch(() => null)) as {
       domain?: unknown;
+      account_id?: unknown;
     } | null;
     const domain = normalizeDomain(body?.domain);
+    const accountId = typeof body?.account_id === 'string' ? body.account_id.trim() : null;
     const admin = resellerAdminClient();
+    if (accountId) {
+      const { data: account } = await admin
+        .from('accounts')
+        .select('id')
+        .eq('id', accountId)
+        .eq('reseller_id', ctx.resellerId)
+        .maybeSingle();
+      if (!account) {
+        return NextResponse.json({ error: 'A conta não pertence a esta revenda.' }, { status: 403 });
+      }
+    }
     const { data: conflict } = await admin
       .from('tenant_hosts')
-      .select('reseller_id')
+      .select('reseller_id, account_id')
       .eq('host', domain)
       .maybeSingle();
-    if (conflict && conflict.reseller_id !== ctx.resellerId) {
+    if (
+      conflict &&
+      (conflict.reseller_id !== ctx.resellerId || (conflict.account_id ?? null) !== accountId)
+    ) {
       return NextResponse.json(
         { error: 'Este domínio já está em uso.' },
         { status: 409 }
       );
     }
-    const { error: deleteError } = await admin
-      .from('tenant_hosts')
-      .delete()
-      .eq('reseller_id', ctx.resellerId)
-      .eq('kind', 'reseller');
-    if (deleteError) throw deleteError;
     const { data: hostRow, error } = await admin
       .from('tenant_hosts')
-      .upsert({ host: domain, reseller_id: ctx.resellerId, kind: 'reseller', status: 'pending', last_error: null }, { onConflict: 'host' })
-      .select('host')
+      .upsert({ host: domain, reseller_id: ctx.resellerId, account_id: accountId, kind: 'reseller', status: 'pending', last_error: null }, { onConflict: 'host' })
+      .select('host, account_id')
       .single();
     if (error) throw error;
     if (!hostRow) throw new Error('Não foi possível registrar o domínio.');
@@ -93,6 +106,18 @@ export async function PUT(request: Request) {
       .update({ status, last_error: edge.message ?? null, provisioned_at: status === 'active' ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
       .eq('host', hostRow.host);
     if (statusError) throw statusError;
+    if (status === 'active') {
+      const oldHosts = admin
+        .from('tenant_hosts')
+        .update({ status: 'disabled', updated_at: new Date().toISOString(), last_error: 'Substituído por um novo domínio.' })
+        .eq('reseller_id', ctx.resellerId)
+        .eq('kind', 'reseller')
+        .neq('host', hostRow.host);
+      if (accountId) oldHosts.eq('account_id', accountId);
+      else oldHosts.is('account_id', null);
+      const { error: oldHostError } = await oldHosts;
+      if (oldHostError) throw oldHostError;
+    }
     return NextResponse.json({ domain, status, message: edge.message ?? null });
   } catch (err) {
     if (err instanceof Error && err.message.startsWith('domain'))

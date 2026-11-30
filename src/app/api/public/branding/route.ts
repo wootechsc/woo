@@ -27,6 +27,7 @@ export async function GET(request: Request) {
           .from('tenant_hosts')
           .select('reseller_id')
           .eq('host', normalizedHost)
+          .eq('status', 'active')
           .maybeSingle();
 
         if (hostRow?.reseller_id) {

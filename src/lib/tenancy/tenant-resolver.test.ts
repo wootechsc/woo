@@ -76,6 +76,7 @@ describe('resolveTenantByHost', () => {
     db.state.row = {
       host: 'crm.example.com',
       reseller_id: RESELLER,
+      account_id: null,
       kind: 'reseller',
     };
     ds.getDataSource.mockResolvedValue({
@@ -106,6 +107,7 @@ describe('resolveTenantByHost', () => {
     db.state.row = {
       host: 'app.example.com',
       reseller_id: null,
+      account_id: null,
       kind: 'platform',
     };
 
@@ -180,6 +182,31 @@ describe('resolveTenantByHost', () => {
 
     expect(context).toBeNull();
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it('preserves the optional account scope from the host registry', async () => {
+    db.state.row = {
+      host: 'client.example.com',
+      reseller_id: RESELLER,
+      account_id: 'account-1',
+      kind: 'reseller',
+      status: 'active',
+    };
+    ds.getDataSource.mockResolvedValue({
+      resellerId: RESELLER,
+      supabaseUrl: 'https://1.1.1.1',
+      supabaseAnonKey: new Secret('tenant-anon-key'),
+      supabaseServiceRoleKey: new Secret('tenant-service-key'),
+      storageProvider: 'supabase',
+      minio: null,
+      status: 'ok',
+      lastTestedAt: null,
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+
+    const context = await resolveTenantByHost('client.example.com');
+
+    expect(context?.accountId).toBe('account-1');
   });
 
   it('returns null without a lookup when the host is empty', async () => {

@@ -43,6 +43,7 @@ vi.mock("@supabase/ssr", () => ({
 
 vi.mock("@/lib/tenancy/tenant-resolver", () => ({
   resolveTenantByHost: vi.fn(async () => mockTenant),
+  isPlatformHost: vi.fn(() => true),
   hashUrl: (value: string) => value,
   normalizeHost: (value: string) => value,
 }));
@@ -77,6 +78,7 @@ function resellerTenant(overrides: Partial<TenantContext> = {}): TenantContext {
     host: "crm.example.com",
     kind: "reseller",
     resellerId: "res-11111111-2222-3333-4444-555555555555",
+    accountId: null,
     supabaseUrl: "https://tenant.supabase.co",
     anonKey: new Secret("tenant-anon-key"),
     storageProvider: "supabase",

@@ -2,6 +2,7 @@ import { supabaseAdmin } from './admin-client'
 import { computeBantScore, type BantAssessment } from './sdr-agent'
 import { retrieveKnowledge } from './knowledge'
 import { loadAiConfig } from './config'
+import { computeAvailableSlots } from '@/lib/scheduling/slots'
 
 export * from './tool-definitions'
 
@@ -48,15 +49,128 @@ export async function executeAgentTool(
         if (error) return { tool: toolName, success: false, error: error.message }
         return { tool: toolName, success: true, data: { classification, confidence, reason, lifecycle: args.lifecycle || 'unknown' } }
       }
+      case 'check_availability': {
+        const date = String(args.date || '').trim()
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          return { tool: toolName, success: false, error: 'Informe uma data válida no formato YYYY-MM-DD.' }
+        }
+        const serviceQuery = String(args.service_name || '').toLowerCase().trim()
+        const staffQuery = String(args.staff_name || '').toLowerCase().trim()
+
+        const [servicesRes, staffRes, resourcesRes, availabilityRes, meetingsRes, settingsRes] =
+          await Promise.all([
+            db.from('scheduling_services').select('id, name, duration_minutes, buffer_minutes, price, requires_resource').eq('account_id', ctx.accountId).eq('is_active', true),
+            db.from('scheduling_staff').select('id, name, role, specialty, scheduling_staff_services(service_id)').eq('account_id', ctx.accountId).eq('is_active', true),
+            db.from('scheduling_resources').select('id, name').eq('account_id', ctx.accountId).eq('is_active', true),
+            db.from('scheduling_availability').select('weekday, start_time, end_time, staff_id, is_active').eq('account_id', ctx.accountId).eq('is_active', true),
+            db.from('meetings').select('scheduled_start, scheduled_end, staff_id, resource_id').eq('account_id', ctx.accountId).in('status', ['scheduled', 'confirmed', 'in_progress']).gte('scheduled_start', `${date}T00:00:00-03:00`).lte('scheduled_start', `${date}T23:59:59-03:00`),
+            db.from('scheduling_settings').select('niche_label, custom_fields, booking_rules').eq('account_id', ctx.accountId).maybeSingle(),
+          ])
+
+        const services = servicesRes.data ?? []
+        const matchedService = serviceQuery
+          ? services.find((s) => s.name.toLowerCase().includes(serviceQuery)) ?? services[0]
+          : services[0]
+
+        const staffList = staffRes.data ?? []
+        const matchedStaff = staffQuery
+          ? staffList.find((st) => st.name.toLowerCase().includes(staffQuery))
+          : undefined
+
+        const eligibleStaffIds = staffList
+          .filter((st) => {
+            if (!matchedService) return true
+            const links = Array.isArray(st.scheduling_staff_services) ? st.scheduling_staff_services : []
+            return links.length === 0 || links.some((l: { service_id?: string }) => l.service_id === matchedService.id)
+          })
+          .map((st) => st.id)
+
+        const rules = (settingsRes.data?.booking_rules ?? {}) as Record<string, unknown>
+        const slots = computeAvailableSlots({
+          date,
+          durationMinutes: Number(matchedService?.duration_minutes ?? 60),
+          bufferMinutes: Number(matchedService?.buffer_minutes ?? 0),
+          slotIntervalMinutes: Number(rules.slot_interval_minutes ?? 30),
+          minAdvanceHours: Number(rules.min_advance_hours ?? 1),
+          availability: availabilityRes.data ?? [],
+          busyMeetings: meetingsRes.data ?? [],
+          candidateStaffIds: eligibleStaffIds,
+          requestedStaffId: matchedStaff?.id ?? null,
+          candidateResourceIds: (resourcesRes.data ?? []).map((r) => r.id),
+          requiresResource: Boolean(matchedService?.requires_resource),
+        })
+
+        return {
+          tool: toolName,
+          success: true,
+          data: {
+            date,
+            niche: settingsRes.data?.niche_label ?? 'Negócio Local',
+            service: matchedService ? { name: matchedService.name, duration_minutes: matchedService.duration_minutes, price: matchedService.price } : null,
+            available_times: slots.map((s) => s.label),
+            required_custom_fields: Array.isArray(settingsRes.data?.custom_fields)
+              ? settingsRes.data.custom_fields
+              : [],
+            services_catalog: services.map((s) => ({ name: s.name, duration_minutes: s.duration_minutes, price: s.price })),
+            staff_list: staffList.map((st) => ({ name: st.name, role: st.role, specialty: st.specialty })),
+          },
+        }
+      }
+
       case 'schedule_meeting': {
-        const title = String(args.title || 'Reunião Comercial')
+        const title = String(args.title || 'Agendamento')
         const startRaw = String(args.scheduled_start || '')
         let startDate = new Date(startRaw)
         if (Number.isNaN(startDate.getTime())) {
           startDate = new Date(Date.now() + 24 * 3600 * 1000)
         }
-        const duration = Number(args.duration_minutes) || 30
+
+        // Try matching configured service & staff if provided
+        const serviceQuery = String(args.service_name || '').toLowerCase().trim()
+        const staffQuery = String(args.staff_name || '').toLowerCase().trim()
+
+        let matchedService: { id: string; name: string; duration_minutes: number; price: number | null; requires_resource?: boolean } | null = null
+        let matchedStaff: { id: string; name: string } | null = null
+
+        if (serviceQuery) {
+          const { data: svcs } = await db
+            .from('scheduling_services')
+            .select('id, name, duration_minutes, price, requires_resource')
+            .eq('account_id', ctx.accountId)
+            .eq('is_active', true)
+          matchedService = (svcs ?? []).find((s) => s.name.toLowerCase().includes(serviceQuery)) ?? null
+        }
+
+        if (staffQuery) {
+          const { data: staffRows } = await db
+            .from('scheduling_staff')
+            .select('id, name')
+            .eq('account_id', ctx.accountId)
+            .eq('is_active', true)
+          matchedStaff = (staffRows ?? []).find((st) => st.name.toLowerCase().includes(staffQuery)) ?? null
+        }
+
+        const duration = Number(args.duration_minutes) || Number(matchedService?.duration_minutes) || 30
         const endDate = new Date(startDate.getTime() + duration * 60 * 1000)
+
+        // Check conflict if staff matched
+        if (matchedStaff) {
+          const { data: conflicts } = await db
+            .from('meetings')
+            .select('id, title')
+            .eq('account_id', ctx.accountId)
+            .eq('staff_id', matchedStaff.id)
+            .in('status', ['scheduled', 'confirmed', 'in_progress'])
+            .lt('scheduled_start', endDate.toISOString())
+            .gt('scheduled_end', startDate.toISOString())
+          if (conflicts && conflicts.length > 0) {
+            return {
+              tool: toolName,
+              success: false,
+              error: `${matchedStaff.name} já possui um agendamento neste horário. Consulte check_availability para oferecer outro horário.`,
+            }
+          }
+        }
 
         let dealId: string | null = null
         if (ctx.conversationId) {
@@ -68,6 +182,11 @@ export async function executeAgentTool(
           dealId = convDeal?.id || null
         }
 
+        const customData =
+          args.custom_data && typeof args.custom_data === 'object'
+            ? args.custom_data
+            : {}
+
         const { data: meeting, error } = await db
           .from('meetings')
           .insert({
@@ -75,11 +194,16 @@ export async function executeAgentTool(
             conversation_id: ctx.conversationId || null,
             contact_id: ctx.contactId || null,
             deal_id: dealId,
+            service_id: matchedService?.id || null,
+            staff_id: matchedStaff?.id || null,
             title,
             scheduled_start: startDate.toISOString(),
             scheduled_end: endDate.toISOString(),
             meeting_url: (args.meeting_url as string) || null,
             notes: (args.notes as string) || 'Agendado automaticamente pelo Agente de IA.',
+            price: matchedService?.price ?? null,
+            custom_data: customData,
+            source: 'ai_agent',
             provider: 'internal',
             status: 'scheduled',
           })
@@ -97,7 +221,9 @@ export async function executeAgentTool(
             meeting_id: meeting.id,
             title: meeting.title,
             scheduled_start: meeting.scheduled_start,
-            message: 'Reunião agendada com sucesso no calendário do CRM.',
+            service: matchedService?.name ?? null,
+            staff: matchedStaff?.name ?? null,
+            message: 'Agendamento realizado com sucesso na agenda do CRM.',
           },
         }
       }

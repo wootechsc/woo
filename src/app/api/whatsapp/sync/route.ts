@@ -4,6 +4,7 @@ import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { wahaSessions, chatId } from '@/lib/whatsapp/providers/waha-provider';
 import { findExistingContact } from '@/lib/contacts/dedupe';
 import { resolveAuditUserId } from '@/lib/api/v1/contacts';
+import { normalizeBrazilianWhatsappPhone } from '@/lib/whatsapp/phone-utils';
 
 function adminDb() {
   return createAdminClient(
@@ -82,11 +83,9 @@ export async function POST(request: NextRequest) {
 
       const sessionName = channel.phone_number_id;
       try {
-        // Fetch both chats and groups from every connected WAHA session.
-        const [chats, groups] = await Promise.all([
-          wahaSessions.getChats(sessionName),
-          wahaSessions.getGroups(sessionName),
-        ]);
+        // Contacts are individual people only. Groups are intentionally not
+        // fetched or persisted.
+        const chats = await wahaSessions.getChats(sessionName);
 
         // Deduplicate chats by ID.
         const chatMap = new Map<
@@ -94,19 +93,8 @@ export async function POST(request: NextRequest) {
           { id: string; name?: string; picture?: string; isGroup?: boolean }
         >();
 
-        for (const g of groups) {
-          if (g.id) {
-            chatMap.set(g.id, {
-              id: g.id,
-              name: g.subject || g.name || 'Grupo WhatsApp',
-              picture: g.picture,
-              isGroup: true,
-            });
-          }
-        }
-
         for (const c of chats) {
-          if (c.id && !chatMap.has(c.id)) {
+          if (c.id && !c.id.endsWith('@g.us')) {
             chatMap.set(c.id, {
               id: c.id,
               name: c.name,
@@ -123,40 +111,24 @@ export async function POST(request: NextRequest) {
           if (!item.id || item.id === 'status@broadcast') continue;
 
           const isGroup = Boolean(item.isGroup || item.id.endsWith('@g.us'));
-          const phone = isGroup
-            ? item.id
-            : item.id.split('@')[0].split(':')[0].replace(/\D/g, '');
+          if (isGroup) continue;
+          const phone = normalizeBrazilianWhatsappPhone(item.id.split('@')[0].split(':')[0]);
 
           if (!phone) continue;
 
-          const displayName = item.name || (isGroup ? 'Grupo WhatsApp' : phone);
+          const displayName = item.name || phone;
 
           // Check existing contact
           let contactId: string | null = null;
           let avatarUrl = item.picture || null;
 
-      const existing = isGroup
-        ? await db
-            .from('contacts')
-            .select('id,name,phone,avatar_url')
-            .eq('account_id', accountId)
-            .eq('phone', phone)
-            .limit(1)
-            .maybeSingle()
-            .then((r) => r.data)
-        : await findExistingContact(db, accountId, phone).catch(() => null);
+          const existing = await findExistingContact(db, accountId, phone).catch(() => null);
 
           if (existing?.id) {
         contactId = existing.id;
         const updates: Record<string, unknown> = {
           updated_at: nowIso,
         };
-        if (isGroup && (!existing.name || existing.name === 'Grupo WhatsApp') && item.name) {
-          updates.name = item.name;
-        }
-        if (isGroup) {
-          updates.company = 'Grupo WhatsApp';
-        }
         if (!existing.avatar_url && avatarUrl) {
           updates.avatar_url = avatarUrl;
         }
@@ -179,7 +151,7 @@ export async function POST(request: NextRequest) {
             user_id: ownerUserId,
             phone,
             name: displayName,
-            company: isGroup ? 'Grupo WhatsApp' : null,
+            company: null,
             avatar_url: avatarUrl,
           })
           .select('id')
@@ -206,7 +178,7 @@ export async function POST(request: NextRequest) {
           contact_id: contactId,
           channel_id: channel.id,
           status: 'open',
-          last_message_text: isGroup ? 'Grupo sincronizado' : '',
+          last_message_text: '',
           last_message_at: nowIso,
           unread_count: 0,
         });

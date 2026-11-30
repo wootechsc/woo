@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
-import { bookMeeting } from '@/lib/calendar/booking';
+import { computeAvailableSlots } from '@/lib/scheduling/slots';
+import {
+  DEFAULT_BOOKING_RULES,
+  DEFAULT_SETTINGS,
+  DEFAULT_TERMINOLOGY,
+} from '@/lib/scheduling/types';
 
 type Params = { params: Promise<{ token: string }> };
+
 async function resolve(token: string) {
   const db = supabaseAdmin();
   const { data: page } = await db
     .from('scheduling_booking_pages')
-    .select('account_id,title,is_active')
+    .select('*')
     .eq('token', token)
     .eq('is_active', true)
     .maybeSingle();
@@ -16,89 +22,290 @@ async function resolve(token: string) {
 
 export async function GET(request: Request, { params }: Params) {
   const page = await resolve((await params).token);
-  if (!page)
+  if (!page) {
     return NextResponse.json(
-      { error: 'Agenda não encontrada.' },
+      { error: 'Agenda não encontrada ou desativada.' },
       { status: 404 }
     );
+  }
+
   const url = new URL(request.url);
   const date = url.searchParams.get('date');
+  const serviceId = url.searchParams.get('serviceId');
+  const staffId = url.searchParams.get('staffId');
   const db = supabaseAdmin();
-  const [services, staff, availability, meetings] = await Promise.all([
-    db
-      .from('scheduling_services')
-      .select('id,name,description,duration_minutes,price,buffer_minutes')
-      .eq('account_id', page.account_id)
-      .eq('is_active', true)
-      .order('name'),
-    db
-      .from('scheduling_staff')
-      .select('id,name,role')
-      .eq('account_id', page.account_id)
-      .eq('is_active', true)
-      .order('name'),
-    db
-      .from('scheduling_availability')
-      .select('weekday,start_time,end_time,staff_id,timezone')
-      .eq('account_id', page.account_id)
-      .eq('is_active', true),
-    date
-      ? db
-          .from('meetings')
-          .select('scheduled_start,scheduled_end,staff_id')
-          .eq('account_id', page.account_id)
-          .eq('status', 'scheduled')
-          .gte('scheduled_start', `${date}T00:00:00.000Z`)
-          .lt('scheduled_start', `${date}T23:59:59.999Z`)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
+
+  const [settingsRes, servicesRes, staffRes, resourcesRes, availabilityRes, meetingsRes] =
+    await Promise.all([
+      db
+        .from('scheduling_settings')
+        .select('*')
+        .eq('account_id', page.account_id)
+        .maybeSingle(),
+      db
+        .from('scheduling_services')
+        .select(
+          'id,name,description,category,duration_minutes,price,buffer_minutes,color,requires_resource,preparation_notes'
+        )
+        .eq('account_id', page.account_id)
+        .eq('is_active', true)
+        .order('category', { ascending: true, nullsFirst: false })
+        .order('name'),
+      db
+        .from('scheduling_staff')
+        .select('id,name,role,specialty,color,scheduling_staff_services(service_id)')
+        .eq('account_id', page.account_id)
+        .eq('is_active', true)
+        .order('name'),
+      db
+        .from('scheduling_resources')
+        .select('id,name,resource_type,color')
+        .eq('account_id', page.account_id)
+        .eq('is_active', true)
+        .order('name'),
+      db
+        .from('scheduling_availability')
+        .select('weekday,start_time,end_time,staff_id,timezone,is_active')
+        .eq('account_id', page.account_id)
+        .eq('is_active', true),
+      date && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? db
+            .from('meetings')
+            .select('scheduled_start,scheduled_end,staff_id,resource_id')
+            .eq('account_id', page.account_id)
+            .in('status', ['scheduled', 'confirmed', 'in_progress'])
+            .gte('scheduled_start', `${date}T00:00:00-03:00`)
+            .lte('scheduled_start', `${date}T23:59:59-03:00`)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+  const rawSettings = settingsRes.error ? null : settingsRes.data;
+  const settings = rawSettings
+    ? {
+        niche_key: rawSettings.niche_key || DEFAULT_SETTINGS.niche_key,
+        niche_label: rawSettings.niche_label || DEFAULT_SETTINGS.niche_label,
+        terminology: {
+          ...DEFAULT_TERMINOLOGY,
+          ...(rawSettings.terminology ?? {}),
+        },
+        custom_fields: Array.isArray(rawSettings.custom_fields)
+          ? rawSettings.custom_fields
+          : [],
+        booking_rules: {
+          ...DEFAULT_BOOKING_RULES,
+          ...(rawSettings.booking_rules ?? {}),
+        },
+      }
+    : DEFAULT_SETTINGS;
+
+  const staff = (staffRes.data ?? []).map((st) => ({
+    id: st.id,
+    name: st.name,
+    role: st.role,
+    specialty: st.specialty,
+    color: st.color,
+    service_ids: Array.isArray(st.scheduling_staff_services)
+      ? st.scheduling_staff_services
+          .map((l: { service_id?: string }) => l.service_id)
+          .filter(Boolean)
+      : [],
+  }));
+
+  const services = servicesRes.data ?? [];
+  const resources = resourcesRes.error ? [] : (resourcesRes.data ?? []);
+  const availability = availabilityRes.data ?? [];
+
+  let availableSlots: ReturnType<typeof computeAvailableSlots> = [];
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && serviceId) {
+    const selectedService = services.find((s) => s.id === serviceId);
+    if (selectedService) {
+      const eligibleStaff = staff
+        .filter(
+          (st) =>
+            st.service_ids.length === 0 || st.service_ids.includes(serviceId)
+        )
+        .map((st) => st.id);
+
+      availableSlots = computeAvailableSlots({
+        date,
+        durationMinutes: Number(selectedService.duration_minutes || 60),
+        bufferMinutes: Number(selectedService.buffer_minutes || 0),
+        slotIntervalMinutes: Number(
+          settings.booking_rules.slot_interval_minutes || 30
+        ),
+        minAdvanceHours: Number(settings.booking_rules.min_advance_hours || 1),
+        availability,
+        busyMeetings: meetingsRes.data ?? [],
+        candidateStaffIds: eligibleStaff,
+        requestedStaffId: staffId || null,
+        candidateResourceIds: resources.map((r) => r.id),
+        requiresResource: Boolean(selectedService.requires_resource),
+      });
+    }
+  }
+
   return NextResponse.json({
     title: page.title,
-    services: services.data ?? [],
-    staff: staff.data ?? [],
-    availability: availability.data ?? [],
-    meetings: meetings.data ?? [],
+    subtitle: page.subtitle ?? null,
+    welcome_message: page.welcome_message ?? null,
+    primary_color: page.primary_color || '#2563eb',
+    show_prices: page.show_prices !== false,
+    show_staff_picker: page.show_staff_picker !== false,
+    settings,
+    services,
+    staff,
+    resources,
+    availability,
+    availableSlots,
   });
 }
 
 export async function POST(request: Request, { params }: Params) {
   const page = await resolve((await params).token);
-  if (!page)
+  if (!page) {
     return NextResponse.json(
       { error: 'Agenda não encontrada.' },
       { status: 404 }
     );
+  }
+
   const body = await request.json().catch(() => ({}));
   const name = String(body.name || '').trim();
   const phone = String(body.phone || '').trim();
+  const email = body.email ? String(body.email).trim() : null;
   const serviceId = String(body.serviceId || '');
-  const staffId = body.staffId ? String(body.staffId) : null;
-  const start = String(body.scheduledStart || '');
-  if (!name || !phone || !serviceId || !start)
+  const requestedStaffId = body.staffId ? String(body.staffId) : null;
+  const requestedResourceId = body.resourceId ? String(body.resourceId) : null;
+  const startRaw = String(body.scheduledStart || '');
+  const notes = body.notes ? String(body.notes).trim() : null;
+  const customData =
+    body.customData && typeof body.customData === 'object'
+      ? body.customData
+      : {};
+
+  if (!name || !phone || !serviceId || !startRaw) {
     return NextResponse.json(
-      { error: 'Nome, telefone, serviço e horário são obrigatórios.' },
+      { error: 'Nome, WhatsApp, serviço e horário são obrigatórios.' },
       { status: 400 }
     );
+  }
+
+  const start = new Date(startRaw);
+  if (Number.isNaN(start.getTime())) {
+    return NextResponse.json(
+      { error: 'Horário selecionado é inválido.' },
+      { status: 400 }
+    );
+  }
+
   const db = supabaseAdmin();
   const { data: service } = await db
     .from('scheduling_services')
-    .select('id,name,duration_minutes,price')
+    .select('id,name,duration_minutes,buffer_minutes,price,requires_resource')
     .eq('id', serviceId)
     .eq('account_id', page.account_id)
     .eq('is_active', true)
     .single();
-  if (!service)
+
+  if (!service) {
     return NextResponse.json(
       { error: 'Serviço indisponível.' },
       { status: 400 }
     );
+  }
+
+  const end = new Date(
+    start.getTime() + Number(service.duration_minutes) * 60000
+  );
+
+  // Check overlapping active appointments
+  const { data: overlapping } = await db
+    .from('meetings')
+    .select('id, staff_id, resource_id')
+    .eq('account_id', page.account_id)
+    .in('status', ['scheduled', 'confirmed', 'in_progress'])
+    .lt('scheduled_start', end.toISOString())
+    .gt('scheduled_end', start.toISOString());
+
+  let finalStaffId = requestedStaffId;
+  if (!finalStaffId) {
+    // Auto-assign first free eligible staff
+    const { data: staffRows } = await db
+      .from('scheduling_staff')
+      .select('id, scheduling_staff_services(service_id)')
+      .eq('account_id', page.account_id)
+      .eq('is_active', true);
+
+    const eligible = (staffRows ?? []).filter((st) => {
+      const links = Array.isArray(st.scheduling_staff_services)
+        ? st.scheduling_staff_services
+        : [];
+      return (
+        links.length === 0 ||
+        links.some((l: { service_id?: string }) => l.service_id === service.id)
+      );
+    });
+
+    const busyStaff = new Set(
+      (overlapping ?? []).map((m) => m.staff_id).filter(Boolean)
+    );
+    const freeStaff = eligible.find((st) => !busyStaff.has(st.id));
+    if (eligible.length > 0 && !freeStaff) {
+      return NextResponse.json(
+        {
+          error: 'Este horário acabou de ser ocupado. Por favor, escolha outro.',
+          conflict: true,
+        },
+        { status: 409 }
+      );
+    }
+    finalStaffId = freeStaff?.id ?? null;
+  } else if ((overlapping ?? []).some((m) => m.staff_id === finalStaffId)) {
+    return NextResponse.json(
+      {
+        error: 'Este profissional já está ocupado neste horário. Escolha outro horário.',
+        conflict: true,
+      },
+      { status: 409 }
+    );
+  }
+
+  // Auto-assign physical resource if required
+  let finalResourceId = requestedResourceId;
+  if (service.requires_resource && !finalResourceId) {
+    const { data: resRows } = await db
+      .from('scheduling_resources')
+      .select('id')
+      .eq('account_id', page.account_id)
+      .eq('is_active', true);
+
+    if (resRows && resRows.length > 0) {
+      const busyResources = new Set(
+        (overlapping ?? []).map((m) => m.resource_id).filter(Boolean)
+      );
+      const freeRes = resRows.find((r) => !busyResources.has(r.id));
+      if (!freeRes) {
+        return NextResponse.json(
+          {
+            error: 'Não há sala/box disponível neste horário. Por favor, selecione outro.',
+            conflict: true,
+          },
+          { status: 409 }
+        );
+      }
+      finalResourceId = freeRes.id;
+    }
+  }
+
+  // Link or create CRM contact
   const { data: owner } = await db
     .from('profiles')
     .select('user_id')
     .eq('account_id', page.account_id)
     .limit(1)
     .maybeSingle();
-  let contact: { id: string } | null = null;
+
+  let contactId: string | null = null;
   if (owner?.user_id) {
     const existing = await db
       .from('contacts')
@@ -107,8 +314,9 @@ export async function POST(request: Request, { params }: Params) {
       .eq('phone', phone)
       .limit(1)
       .maybeSingle();
-    if (existing.data) contact = existing.data;
-    else {
+    if (existing.data) {
+      contactId = existing.data.id;
+    } else {
       const created = await db
         .from('contacts')
         .insert({
@@ -116,37 +324,53 @@ export async function POST(request: Request, { params }: Params) {
           user_id: owner.user_id,
           phone,
           name,
-          email: body.email ? String(body.email) : null,
+          email,
         })
         .select('id')
         .single();
-      contact = created.data;
+      contactId = created.data?.id ?? null;
     }
   }
-  const end = new Date(
-    new Date(start).getTime() + Number(service.duration_minutes) * 60000
-  ).toISOString();
-  const result = await bookMeeting({
-    accountId: page.account_id,
-    title: service.name,
-    scheduledStart: start,
-    scheduledEnd: end,
-    contactId: contact?.id,
-    notes: body.notes ? String(body.notes) : undefined,
-  });
-  if (!result.success)
-    return NextResponse.json(
-      { error: result.error, conflict: result.conflict },
-      { status: result.conflict ? 409 : 400 }
-    );
-  if (staffId)
-    await db
-      .from('meetings')
-      .update({ staff_id: staffId, service_id: service.id })
-      .eq('id', result.meeting.id)
-      .eq('account_id', page.account_id);
+
+  const { data: settingsRow } = await db
+    .from('scheduling_settings')
+    .select('booking_rules')
+    .eq('account_id', page.account_id)
+    .maybeSingle();
+
+  const autoConfirm =
+    (settingsRow?.booking_rules as { auto_confirm?: boolean } | null)
+      ?.auto_confirm !== false;
+
+  const { data: meeting, error } = await db
+    .from('meetings')
+    .insert({
+      account_id: page.account_id,
+      contact_id: contactId,
+      service_id: service.id,
+      staff_id: finalStaffId,
+      resource_id: finalResourceId,
+      title: `${service.name} — ${name}`,
+      scheduled_start: start.toISOString(),
+      scheduled_end: end.toISOString(),
+      status: autoConfirm ? 'confirmed' : 'scheduled',
+      source: 'public_booking',
+      price: service.price,
+      client_name: name,
+      client_phone: phone,
+      notes,
+      custom_data: customData,
+      provider: 'internal',
+    })
+    .select('id, title, scheduled_start, scheduled_end, status')
+    .single();
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
   return NextResponse.json(
-    { success: true, meetingId: result.meeting.id },
+    { success: true, meetingId: meeting.id, meeting },
     { status: 201 }
   );
 }
