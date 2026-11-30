@@ -104,8 +104,8 @@ function FlowsPageContent() {
 
   async function handleImportOrGenerate(data: {
     name: string;
-    trigger_config?: any;
-    nodes: any[];
+    trigger_config?: Record<string, unknown>;
+    nodes: unknown[];
   }) {
     setCreating(true);
     try {
@@ -163,7 +163,7 @@ function FlowsPageContent() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   async function handleCreate() {
     if (!newName.trim()) return;

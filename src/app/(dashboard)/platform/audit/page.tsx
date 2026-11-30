@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { createClient } from "@/lib/supabase/client";
-import { ShieldAlert, Clock, ArrowLeft, Activity, ShieldCheck, RefreshCw } from "lucide-react";
+import { useCallback } from "react";
+import { ShieldAlert, Clock, ArrowLeft, Activity, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +25,7 @@ export default function PlatformAuditPage() {
   const [loading, setLoading] = useState(true);
   const [events, setEvents] = useState<AuditEvent[]>([]);
 
-  const loadAuditEvents = async () => {
+  const loadAuditEvents = useCallback(async () => {
     setLoading(true);
     try {
       const { data } = await supabase
@@ -78,11 +79,11 @@ export default function PlatformAuditPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [supabase]);
 
   useEffect(() => {
-    loadAuditEvents();
-  }, [supabase]);
+    void loadAuditEvents();
+  }, [loadAuditEvents]);
 
   if (authLoading) {
     return (

@@ -7,7 +7,6 @@ import {
   Plus,
   Play,
   Pause,
-  MessageSquare,
   Clock,
   Sparkles,
   Trash2,
