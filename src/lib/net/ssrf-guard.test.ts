@@ -123,15 +123,23 @@ describe('assertSafeHttpUrl', () => {
     expect(lookupMock).not.toHaveBeenCalled();
   });
 
-  it('rejects plain http outside ports 80 and 9000', async () => {
+  it('rejects plain http outside ports 80, 8080 and 9000', async () => {
     expect(
       await assertSafeHttpUrl('http://93.184.216.34:9000/minio/health'),
     ).toEqual({ ok: true, url: expect.any(URL) });
+    expect(await assertSafeHttpUrl('http://93.184.216.34:8080/')).toEqual({
+      ok: true,
+      url: expect.any(URL),
+    });
     expect(await assertSafeHttpUrl('http://93.184.216.34/')).toEqual({
       ok: true,
       url: expect.any(URL),
     });
-    expect(await assertSafeHttpUrl('http://93.184.216.34:8080/')).toEqual({
+    expect(await assertSafeHttpUrl('http://93.184.216.34:443/')).toEqual({
+      ok: false,
+      code: 'PORT_NOT_ALLOWED',
+    });
+    expect(await assertSafeHttpUrl('http://93.184.216.34:8081/')).toEqual({
       ok: false,
       code: 'PORT_NOT_ALLOWED',
     });
@@ -139,6 +147,14 @@ describe('assertSafeHttpUrl', () => {
       ok: false,
       code: 'PORT_NOT_ALLOWED',
     });
+  });
+
+  it('accepts trusted internal WooChat service hosts without DNS lookup', async () => {
+    expect(await assertSafeHttpUrl('http://woocrm-scraper:8080/health')).toEqual({
+      ok: true,
+      url: expect.any(URL),
+    });
+    expect(lookupMock).not.toHaveBeenCalled();
   });
 
   it('rejects non-http schemes', async () => {
