@@ -10639,7 +10639,7 @@ BEGIN
 END
 $$;
 
--- Preserve the intentional hardening of the n8n connection/workflow tables.
+-- Preserve the intentional hardening of server-only credential tables.
 DO $$
 BEGIN
   IF to_regclass('public.n8n_connections') IS NOT NULL THEN
@@ -10652,6 +10652,27 @@ BEGIN
   IF to_regclass('public.n8n_workflows') IS NOT NULL THEN
     BEGIN
       EXECUTE 'REVOKE SELECT ON public.n8n_workflows FROM authenticated';
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+  END IF;
+  IF to_regclass('public.woodesk_engine_configs') IS NOT NULL THEN
+    BEGIN
+      EXECUTE 'REVOKE SELECT ON public.woodesk_engine_configs FROM authenticated';
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+  END IF;
+  IF to_regclass('public.woodesk_flow_bindings') IS NOT NULL THEN
+    BEGIN
+      EXECUTE 'REVOKE SELECT ON public.woodesk_flow_bindings FROM authenticated';
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+  END IF;
+  IF to_regclass('public.woodesk_engine_logs') IS NOT NULL THEN
+    BEGIN
+      EXECUTE 'REVOKE SELECT ON public.woodesk_engine_logs FROM authenticated';
     EXCEPTION WHEN OTHERS THEN
       NULL;
     END;
