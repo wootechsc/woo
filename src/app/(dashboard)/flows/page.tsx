@@ -105,7 +105,7 @@ function FlowsPageContent() {
   async function handleImportOrGenerate(data: {
     name: string;
     trigger_config?: Record<string, unknown>;
-    nodes: unknown[];
+    nodes: Array<Record<string, unknown>>;
   }) {
     setCreating(true);
     try {

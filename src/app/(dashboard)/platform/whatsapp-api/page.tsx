@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Activity, Building2, CheckCircle2, Clock, Radio, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Building2, CheckCircle2, Clock, Radio, RefreshCw, ShieldCheck } from 'lucide-react';
 
 type Plan = {
   id: string;

@@ -10,14 +10,10 @@ import {
   MapPin,
   FileText,
   Save,
-  Plus,
-  Trash2,
-  CheckCircle2,
   AlertCircle,
   HelpCircle,
   ArrowLeft,
   Loader2,
-  RefreshCw,
   Zap,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -52,7 +48,6 @@ function IcpSettingsPageContent() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
-  const [icps, setIcps] = useState<IcpItem[]>([]);
   const [selectedIcp, setSelectedIcp] = useState<IcpItem>({
     name: 'ICP Principal B2B',
     description: 'Perfil de cliente corporativo com CNAE compatível e presença digital ativa.',
@@ -93,7 +88,6 @@ function IcpSettingsPageContent() {
         const data = await res.json();
         const list = data.definitions || data.icps || [];
         if (list.length > 0) {
-          setIcps(list);
           setSelectedIcp(list[0]);
         }
       }
@@ -128,8 +122,8 @@ function IcpSettingsPageContent() {
       if (savedItem) setSelectedIcp(savedItem);
       toast.success('Perfil de ICP salvo com sucesso!');
       fetchIcps();
-    } catch (err: any) {
-      toast.error(err.message || 'Erro ao salvar perfil');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar perfil');
     } finally {
       setSaving(false);
     }
@@ -151,8 +145,8 @@ function IcpSettingsPageContent() {
 
       const data = await res.json();
       toast.success(`${data.evaluated} lead(s) qualificados com sucesso pelo ICP!`);
-    } catch (err: any) {
-      toast.error(err.message || 'Erro na qualificação');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro na qualificação');
     } finally {
       setRecalculating(false);
     }

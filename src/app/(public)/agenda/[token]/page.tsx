@@ -1,13 +1,25 @@
 'use client';
 import { useEffect, useState } from 'react';
 
+interface PublicAgendaService {
+  id: string;
+  name: string;
+  duration_minutes: number;
+  price: number | null;
+}
+
+interface PublicAgendaData {
+  title: string;
+  services: PublicAgendaService[];
+}
+
 export default function PublicAgenda({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
   const [token, setToken] = useState('');
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<PublicAgendaData | null>(null);
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -45,29 +57,32 @@ export default function PublicAgenda({
         </p>
       </div>
       <form onSubmit={submit} className="space-y-4 rounded-2xl border p-5">
-        {[
-          ['name', 'Nome'],
-          ['phone', 'WhatsApp'],
-          ['email', 'E-mail'],
-          ['scheduledStart', 'Data e horário ISO'],
-        ].map(([key, label]) => (
-          <label key={key} className="block text-sm">
-            {label}
-            <input
-              required={key !== 'email'}
-              type={
-                key === 'email'
-                  ? 'email'
-                  : key === 'scheduledStart'
-                    ? 'datetime-local'
-                    : 'text'
-              }
-              value={(form as any)[key]}
-              onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-              className="mt-1 w-full rounded-lg border p-2"
-            />
-          </label>
-        ))}
+        {(['name', 'phone', 'email', 'scheduledStart'] as const).map((key) => {
+          const labels = {
+            name: 'Nome',
+            phone: 'WhatsApp',
+            email: 'E-mail',
+            scheduledStart: 'Data e horário ISO',
+          };
+          return (
+            <label key={key} className="block text-sm">
+              {labels[key]}
+              <input
+                required={key !== 'email'}
+                type={
+                  key === 'email'
+                    ? 'email'
+                    : key === 'scheduledStart'
+                      ? 'datetime-local'
+                      : 'text'
+                }
+                value={form[key]}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                className="mt-1 w-full rounded-lg border p-2"
+              />
+            </label>
+          );
+        })}
         <label className="block text-sm">
           Serviço
           <select
@@ -77,7 +92,7 @@ export default function PublicAgenda({
             className="mt-1 w-full rounded-lg border p-2"
           >
             <option value="">Selecione</option>
-            {data.services.map((s: any) => (
+            {data.services.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} — {s.duration_minutes} min
                 {s.price ? ` — R$ ${Number(s.price).toFixed(2)}` : ''}
