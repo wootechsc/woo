@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     let { data: profile } = await supabase
       .from('profiles')
       .select('id,account_id')
-      .eq('id', authUser.id)
+      .eq('user_id', authUser.id)
       .maybeSingle();
 
     // The browser role may temporarily lack object privileges while grants are
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
       const { data: adminProfile } = await adminDb()
         .from('profiles')
         .select('id,account_id')
-        .eq('id', authUser.id)
+        .eq('user_id', authUser.id)
         .maybeSingle();
       profile = adminProfile;
     }

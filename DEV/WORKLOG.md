@@ -3282,3 +3282,8 @@ Formato: `[data] o quê · por quê · arquivos`.
   não consegue ler `profiles` durante a implantação dos grants.
 - O servidor agora resolve o perfil do próprio usuário autenticado pelo cliente
   administrativo, mantendo o filtro por `authUser.id` e o isolamento da conta.
+# 2026-11-30 — Correção do 400 no sync de WhatsApp após troca do banco
+
+- Causa raiz: `src/app/api/whatsapp/sync/route.ts` procurava o perfil autenticado por `profiles.id`, mas o vínculo com Supabase Auth está em `profiles.user_id`; o fallback administrativo repetia o filtro incorreto e retornava `No account context found` (HTTP 400).
+- Corrigidas as duas consultas para filtrar por `user_id`, preservando o fallback com service role e o isolamento por `authUser.id`.
+- Verificação: `npm run typecheck` e `git diff --check` aprovados; o teste focado foi iniciado, mas não apresentou o resumo do runner nesta sessão.
