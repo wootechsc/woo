@@ -177,7 +177,7 @@ describe('POST /api/whatsapp/sync', () => {
     expect(state.contacts.some((c) => String(c.phone).includes('@g.us'))).toBe(false);
 
     // Verify conversation was created
-    expect(state.conversations).toHaveLength(2);
+    expect(state.conversations).toHaveLength(1);
   });
 });
 

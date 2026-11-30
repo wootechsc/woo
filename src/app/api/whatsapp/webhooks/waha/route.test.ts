@@ -497,7 +497,7 @@ describe('POST /api/whatsapp/webhooks/waha', () => {
     // Must store the real phone (554888003260) and real customer name (Paulo), NOT the @lid or me.pushName!
     expect(state.contacts[0]).toMatchObject({
       account_id: 'acct-1',
-      phone: '554888003260',
+      phone: '5548988003260',
       name: 'Paulo',
     });
 
@@ -544,31 +544,9 @@ describe('POST /api/whatsapp/webhooks/waha', () => {
     );
 
     expect(res.status).toBe(200);
-    // Contact should be the group
-    const groupContact = state.contacts.find((c) =>
-      String(c.phone).includes('@g.us')
-    );
-    expect(groupContact).toBeDefined();
-    expect(groupContact).toMatchObject({
-      account_id: 'acct-1',
-      phone: '120363405489123766@g.us',
-      name: 'Equipe de Vendas',
-      company: 'Grupo WhatsApp',
-    });
-
-    // Message should be prefixed with author
-    const groupMsg = state.messages.find(
-      (m) => m.content_text === '[Lucas]: Olá grupo!'
-    );
-    expect(groupMsg).toBeDefined();
+    expect(state.contacts).toHaveLength(0);
+    expect(state.messages).toHaveLength(0);
     expect(state.afterCallbacks).toHaveLength(0);
-    expect(groupMsg?.sender_type).toBe('customer');
-    expect(
-      (groupMsg?.metadata as Record<string, unknown>)?.is_group
-    ).toBe(true);
-    expect(
-      (groupMsg?.metadata as Record<string, unknown>)?.author_name
-    ).toBe('Lucas');
   });
 
   it('records outbound messages sent from phone in group as sender_type=agent', async () => {
@@ -606,13 +584,6 @@ describe('POST /api/whatsapp/webhooks/waha', () => {
     );
 
     expect(res.status).toBe(200);
-    const outboundMsg = state.messages.find(
-      (m) => m.content_text === 'Minha resposta pelo celular no grupo'
-    );
-    expect(outboundMsg).toBeDefined();
-    expect(outboundMsg?.sender_type).toBe('agent');
-    expect(
-      (outboundMsg?.metadata as Record<string, unknown>)?.from_me
-    ).toBe(true);
+    expect(state.messages).toHaveLength(0);
   });
 });

@@ -161,6 +161,15 @@ describe('AI Agent Presets & Templates API', () => {
             },
           };
         }
+        if (table === 'conversations') {
+          return {
+            update: () => ({
+              in: () => ({
+                eq: () => Promise.resolve({ error: null }),
+              }),
+            }),
+          };
+        }
         return {};
       },
     };
