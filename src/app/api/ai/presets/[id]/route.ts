@@ -133,6 +133,20 @@ export async function PATCH(request: Request, { params }: RouteContext) {
           .update({ ai_agent_id: id, updated_at: new Date().toISOString() })
           .in('id', nextChannelIds)
           .eq('account_id', accountId);
+
+        // A channel-bound AI owns new conversations. Release the default
+        // human assignment so the auto-reply eligibility gate can run.
+        await supabase
+          .from('conversations')
+          .update({
+            assigned_agent_id: null,
+            ai_autoreply_disabled: false,
+            ai_reply_count: 0,
+            ai_handoff_summary: null,
+            updated_at: new Date().toISOString(),
+          })
+          .in('channel_id', nextChannelIds)
+          .eq('account_id', accountId);
       }
     }
 

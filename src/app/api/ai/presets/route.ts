@@ -162,6 +162,18 @@ export async function POST(request: Request) {
         .update({ ai_agent_id: preset.id, updated_at: new Date().toISOString() })
         .in('id', whatsappChannelIds)
         .eq('account_id', accountId);
+
+      await supabase
+        .from('conversations')
+        .update({
+          assigned_agent_id: null,
+          ai_autoreply_disabled: false,
+          ai_reply_count: 0,
+          ai_handoff_summary: null,
+          updated_at: new Date().toISOString(),
+        })
+        .in('channel_id', whatsappChannelIds)
+        .eq('account_id', accountId);
     }
 
     return NextResponse.json({ preset });

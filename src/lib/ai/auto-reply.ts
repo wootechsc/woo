@@ -121,6 +121,21 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
     const messages = await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
 
+    // An explicit request for a human always hands the conversation off,
+    // even when the channel is running an AI agent.
+    const latestText = latestUserMessage(messages).trim()
+    if (/\b(atendente|humano|pessoa|ser humano|falar com alguém|falar com algu[eé]m|atendimento humano)\b/i.test(latestText)) {
+      const { data: channel } = conv.channel_id
+        ? await db.from('whatsapp_channels').select('human_fallback_user_id').eq('id', conv.channel_id).eq('account_id', accountId).maybeSingle()
+        : { data: null }
+      await db.from('conversations').update({
+        ai_autoreply_disabled: true,
+        ai_handoff_summary: 'Cliente solicitou atendimento humano.',
+        ...(channel?.human_fallback_user_id ? { assigned_agent_id: channel.human_fallback_user_id } : {}),
+      }).eq('id', conversationId).eq('account_id', accountId)
+      return
+    }
+
     // Throttle against rate limits
     const acctLimit = checkRateLimit(
       `ai-autoreply:${accountId}`,

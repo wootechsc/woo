@@ -393,6 +393,19 @@ export async function PUT(request: NextRequest) {
     if (error || !updated) {
       return NextResponse.json({ success: false, error: 'Não foi possível salvar o onboarding da instância.' }, { status: 500 });
     }
+    if (selectedAgentId) {
+      await db
+        .from('conversations')
+        .update({
+          assigned_agent_id: null,
+          ai_autoreply_disabled: false,
+          ai_reply_count: 0,
+          ai_handoff_summary: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('channel_id', channelId)
+        .eq('account_id', current.accountId);
+    }
     return NextResponse.json({ success: true, instance: updated });
   }
   let query = db

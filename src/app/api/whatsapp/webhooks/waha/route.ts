@@ -11,6 +11,8 @@ import { dispatchInboundToFlows } from '@/lib/flows/engine';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchInboundToEngine } from '@/lib/engine/inbound';
 import { transcribeAudio } from '@/lib/voice/voicebox-client';
+import { normalizeBrazilianWhatsappPhone } from '@/lib/whatsapp/phone-utils';
+import { classifyConversationAndTagContact } from '@/lib/ai/contact-classification';
 import { dispatchN8nEvent } from '@/lib/n8n/dispatch';
 import { resolveNextRoundRobinAgent } from '@/lib/routing/round-robin';
 
@@ -261,7 +263,7 @@ export async function POST(request: NextRequest) {
   const client = db();
   const { data: channel } = await client
     .from('whatsapp_channels')
-    .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id')
+    .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id')
     .eq('provider', 'waha')
     .eq('phone_number_id', session)
     .maybeSingle();
@@ -337,11 +339,15 @@ export async function POST(request: NextRequest) {
         .eq('id', channel.id);
     }
 
-    const { phone, lid, isGroup } = await resolveSenderIdentity(
+    const { phone: resolvedPhone, lid, isGroup } = await resolveSenderIdentity(
       session,
       message,
       fromMe
     );
+
+    // Groups are deliberately ignored: they must never become CRM contacts.
+    if (isGroup) continue;
+    const phone = normalizeBrazilianWhatsappPhone(resolvedPhone);
 
     if (!phone) {
       return NextResponse.json({ accepted: true, ignored: 'empty_phone' });
@@ -512,7 +518,7 @@ export async function POST(request: NextRequest) {
       ? ('agent' as const)
       : ('customer' as const);
 
-    // Group message author info
+    // Group message author info (kept for payload compatibility; groups are ignored above)
     let authorName: string | null = null;
     let authorPhone: string | null = null;
     if (isGroup) {
@@ -583,7 +589,7 @@ export async function POST(request: NextRequest) {
     if (!conversationId) {
       let assignedAgentId: string | null = null;
       if (!isOutboundFromPhone) {
-        assignedAgentId = channel.human_fallback_user_id ||
+        assignedAgentId = channel.ai_agent_id ? null : channel.human_fallback_user_id ||
           await resolveNextRoundRobinAgent(client, channel.account_id).catch((err) => {
             console.error('[waha-webhook] round-robin assignment failed:', err);
             return null;
@@ -706,7 +712,7 @@ export async function POST(request: NextRequest) {
             last_message_text: previewText,
             last_message_at: nowIso,
             unread_count: isOutboundFromPhone ? unreadCount : unreadCount + 1,
-            ...(channel.human_fallback_user_id && !isOutboundFromPhone
+            ...(channel.human_fallback_user_id && !channel.ai_agent_id && !isOutboundFromPhone
               ? { assigned_agent_id: channel.human_fallback_user_id }
               : {}),
             updated_at: nowIso,
@@ -716,6 +722,14 @@ export async function POST(request: NextRequest) {
 
       // Trigger cadence stop-on-reply (best-effort, inbound only)
       if (!isOutboundFromPhone) {
+        await classifyConversationAndTagContact({
+          db: client,
+          accountId: channel.account_id,
+          contactId,
+          conversationId,
+          userId: ownerUserId,
+        }).catch((error) => console.warn('[waha-webhook] contact classification failed:', error));
+
         await handleIncomingLeadReply({
           accountId: channel.account_id,
           phone,
