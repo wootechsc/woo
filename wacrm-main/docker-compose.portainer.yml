@@ -35,8 +35,8 @@ services:
       - NEXT_PUBLIC_BRAND_URL=https://wootech.com.br
 
       # Banco de Dados Supabase (Nuvem Oficial AWS sa-east-1)
-      - NEXT_PUBLIC_SUPABASE_URL=https://tmcwacoaxkjfmlilmolz.supabase.co
-      - NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRtY3dhY29heGtqZm1saWxtb2x6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4NDIxMTYsImV4cCI6MjEwNzQxODExNn0.TP6YSPoAUgJGWGLE8BWjP6OVME3gBsG8uFXZEl6fQtQ
+      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:?required}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:?required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?required}
       - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET:?required}
       - DATABASE_URL=${DATABASE_URL:?required}
