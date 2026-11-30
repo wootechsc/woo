@@ -39,6 +39,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
     loading,
     impersonation,
     resellerImpersonation,
+    isMegaAdmin,
     exitTenant,
     exitReseller,
     account,
@@ -82,6 +83,19 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       router.push("/login");
     }
   }, [user, loading, router]);
+
+  useEffect(() => {
+    if (
+      !loading &&
+      user &&
+      isMegaAdmin &&
+      !impersonation.isImpersonating &&
+      !resellerImpersonation.isImpersonating &&
+      pathname === "/dashboard"
+    ) {
+      router.replace("/platform");
+    }
+  }, [impersonation.isImpersonating, isMegaAdmin, loading, pathname, resellerImpersonation.isImpersonating, router, user]);
 
   if (loading) {
     return (

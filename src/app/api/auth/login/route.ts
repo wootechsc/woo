@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveSupabaseConnection } from "@/lib/tenancy/tenant-resolver";
 
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
 
   const { url, anonKey } = await resolveSupabaseConnection(request.headers.get("host") ?? request.nextUrl.host);
 
-  const response = NextResponse.json({ ok: true });
+  let response = NextResponse.json({ ok: true });
   const supabase = createServerClient(url, anonKey, {
     cookies: {
       getAll() {
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     const code = (error as { code?: string }).code ?? "";
     const msg = error.message ?? "";
@@ -70,6 +71,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let landingPath = "/dashboard";
+  if (authData.user && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const admin = createAdminClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data: platformMember } = await admin
+      .from("platform_members")
+      .select("role")
+      .eq("user_id", authData.user.id)
+      .maybeSingle();
+    if (platformMember?.role === "mega_admin") landingPath = "/platform";
+  }
+
+  const authCookies = response.cookies.getAll();
+  response = NextResponse.json({ ok: true, landingPath });
+  authCookies.forEach((cookie) => response.cookies.set(cookie));
   response.cookies.delete("woodesk-mock-auth");
   return response;
 }

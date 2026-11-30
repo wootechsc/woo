@@ -62,7 +62,10 @@ function LoginPageInner() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const loginData = (await loginResponse.json()) as { error?: string };
+      const loginData = (await loginResponse.json()) as {
+        error?: string;
+        landingPath?: string;
+      };
       if (!loginResponse.ok) {
         setError(loginData.error || "Não foi possível entrar.");
         setLoading(false);
@@ -76,7 +79,7 @@ function LoginPageInner() {
 
     const destination = inviteToken
       ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
+      : loginData.landingPath || "/dashboard";
     window.location.href = destination;
   };
 

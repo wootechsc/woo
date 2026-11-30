@@ -3243,3 +3243,11 @@ Formato: `[data] o quê · por quê · arquivos`.
   401` na Central de Integrações.
 - Verificação: `npm run typecheck` passou e `git diff --check` passou. O lint
   não executou porque o binário `eslint` não está disponível no `node_modules`.
+
+# 2026-11-30 — Provisionamento do Mega Admin Paulo Argolo
+
+- Usuário `opauloargolo@gmail.com` confirmado no Supabase Auth.
+- Registro criado/atualizado em `public.platform_members` com papel
+  `mega_admin`; o perfil existente permaneceu como `owner` na conta atual.
+- Verificação direta no PostgreSQL confirmou `account_role = owner` e
+  `platform_role = mega_admin`. Nenhuma senha foi alterada.
