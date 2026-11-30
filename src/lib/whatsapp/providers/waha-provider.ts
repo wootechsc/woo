@@ -130,6 +130,12 @@ const webhookEvents = () => {
 };
 
 const sessionConfig = () => ({
+  noweb: {
+    store: {
+      enabled: true,
+      fullSync: false,
+    },
+  },
   ignore: {
     status: true,
     groups: false,
@@ -512,7 +518,7 @@ export const wahaSessions = {
         isGroup?: boolean;
         unreadCount?: number;
       }>
-    >(`/api/${session(name)}/chats`).catch(() => []),
+    >(`/api/${session(name)}/chats`),
   getGroups: (name: string) =>
     request<
       Array<{

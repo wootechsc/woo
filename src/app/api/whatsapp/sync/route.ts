@@ -108,6 +108,11 @@ export async function POST(request: NextRequest) {
         // Contacts are individual people only. Groups are intentionally not
         // fetched or persisted.
         const chats = await wahaSessions.getChats(sessionName);
+        console.info('[WhatsApp Sync] WAHA chats loaded', {
+          session: sessionName,
+          channelId: channel.id,
+          count: Array.isArray(chats) ? chats.length : 0,
+        });
 
         // Deduplicate chats by ID.
         const chatMap = new Map<
@@ -228,6 +233,10 @@ export async function POST(request: NextRequest) {
       totalChats,
       instances: connectedChannels.length,
       errors: syncErrors,
+      warning:
+        totalChats === 0
+          ? 'Nenhum chat foi retornado pelas instâncias conectadas. Verifique os logs da API WAHA e o webhook da sessão.'
+          : undefined,
     });
   } catch (error) {
     console.error('[WhatsApp Sync] Error:', error);
