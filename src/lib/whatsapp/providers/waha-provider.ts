@@ -129,6 +129,21 @@ const webhookEvents = () => {
     .filter(Boolean);
 };
 
+const sessionConfig = () => ({
+  ignore: {
+    status: true,
+    groups: false,
+    channels: true,
+    broadcast: true,
+  },
+  webhooks: [
+    {
+      url: webhookUrl(),
+      events: webhookEvents(),
+    },
+  ],
+});
+
 export const chatId = (to: string) => {
   const trimmed = String(to || '').trim();
   if (trimmed.includes('@')) {
@@ -429,21 +444,16 @@ export const wahaSessions = {
       method: 'POST',
       body: JSON.stringify({
         name,
-        config: {
-          ignore: {
-            status: true,
-            groups: false,
-            channels: true,
-            broadcast: true,
-          },
-          webhooks: [
-            {
-              url: webhookUrl(),
-              events: webhookEvents(),
-            },
-          ],
-        },
+        config: sessionConfig(),
       }),
+    }),
+  // Existing WAHA sessions keep their original webhook configuration. Reapply
+  // the current callback and events before starting/synchronizing them so a
+  // connected session cannot silently stop delivering inbound messages.
+  update: (name: string) =>
+    request(`/api/sessions/${session(name)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name, config: sessionConfig() }),
     }),
   start: (name: string) =>
     request(`/api/sessions/${session(name)}/start`, {

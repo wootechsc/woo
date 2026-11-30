@@ -454,6 +454,16 @@ export async function PUT(request: NextRequest) {
     }
 
     try {
+      if (typeof wahaSessions.update === 'function') {
+        await wahaSessions.update(channel.phone_number_id);
+      }
+    } catch (updateErr) {
+      // Older WAHA builds may not expose the session update endpoint. Starting
+      // the session remains a valid fallback for those deployments.
+      console.warn('[WhatsApp] Could not refresh WAHA webhook configuration:', updateErr);
+    }
+
+    try {
       await wahaSessions.start(channel.phone_number_id);
     } catch (startErr) {
       if (isMissingSession(startErr)) {

@@ -3266,3 +3266,12 @@ Formato: `[data] o quê · por quê · arquivos`.
 - Removidos o cabeçalho e as abas horizontais do topo de `/platform`.
 - Mantida a navegação completa no menu lateral esquerdo, sem alterar rotas ou permissões.
 - Verificação: `npm run typecheck` e `git diff --check` aprovados.
+
+# 2026-11-30 — Reaplicação do webhook das sessões WAHA
+
+- Identificado que sessões WAHA já conectadas mantinham a configuração antiga
+  de webhook, mesmo após a atualização da URL/eventos do CRM.
+- Centralizada a configuração e adicionada atualização idempotente via `PUT`
+  da sessão, executada na reconexão e na sincronização, sem exigir novo QR Code.
+- Mantido fallback compatível com versões antigas da WAHA que não suportam a
+  atualização de sessão.

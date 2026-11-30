@@ -83,6 +83,15 @@ export async function POST(request: NextRequest) {
 
       const sessionName = channel.phone_number_id;
       try {
+        // Repair webhook configuration for sessions created before the current
+        // callback/secret was deployed. This is safe and does not disconnect
+        // or require scanning the QR code again.
+        if (typeof wahaSessions.update === 'function') {
+          await wahaSessions.update(sessionName).catch((error) => {
+            console.warn(`[WhatsApp Sync] Could not refresh webhook for ${sessionName}:`, error);
+          });
+        }
+
         // Contacts are individual people only. Groups are intentionally not
         // fetched or persisted.
         const chats = await wahaSessions.getChats(sessionName);
