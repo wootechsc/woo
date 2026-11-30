@@ -2487,7 +2487,9 @@
     "retry": "Retry",
     "emptyTitle": "No notifications yet",
     "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
-    "unread": "Unread"
+    "unread": "Unread",
+    "conversationAssignedTitle": "New conversation assigned",
+    "conversationAssignedBody": "A conversation with {contact} was assigned to you"
   },
   "Agents": {
     "title": "AI Agents",
