@@ -84,7 +84,7 @@ describe('Duplicate Agent Preset API', () => {
     expect(data.preset).toBeDefined();
     expect(data.preset.name).toBe('Corretor ImobIA (Cópia)');
     expect(insertedPayload).not.toBeNull();
-    const payload = insertedPayload as Record<string, unknown>;
+    const payload = insertedPayload as unknown as Record<string, unknown>;
     expect(payload.whatsapp_channel_id).toBeNull();
     expect(payload.whatsapp_channel_ids).toEqual([]);
     expect(payload.flow_id).toBe('flow-triagem-1');

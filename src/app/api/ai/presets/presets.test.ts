@@ -80,10 +80,10 @@ describe('AI Agent Presets & Templates API', () => {
           }
           return {};
         }),
-      } as never,
+      },
       accountId: 'acc-123',
       userId: 'user-123',
-    });
+    } as unknown as Awaited<ReturnType<typeof requireRole>>);
 
     const res = await getPresets();
     const data = await res.json();
@@ -166,10 +166,10 @@ describe('AI Agent Presets & Templates API', () => {
     };
 
     vi.mocked(requireRole).mockResolvedValue({
-      supabase: mockSupabase as never,
+      supabase: mockSupabase,
       accountId: 'acc-123',
       userId: 'user-123',
-    });
+    } as unknown as Awaited<ReturnType<typeof requireRole>>);
 
     const request = new Request('http://localhost/api/ai/presets/apply', {
       method: 'POST',
@@ -187,15 +187,18 @@ describe('AI Agent Presets & Templates API', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
     expect(insertedPreset).toBeDefined();
-    if (!insertedPreset || !updatedChannel || !updatedAiConfig || !updatedSdr) return;
-    expect(insertedPreset.name).toBe('Dra. Beatriz - OdontoPrime');
-    expect(insertedPreset.whatsapp_channel_id).toBe('chan-123');
+    const inserted = insertedPreset as unknown as TestPayload;
+    const channel = updatedChannel as unknown as TestPayload;
+    const aiConfig = updatedAiConfig as unknown as TestPayload;
+    const sdr = updatedSdr as unknown as TestPayload;
+    expect(inserted.name).toBe('Dra. Beatriz - OdontoPrime');
+    expect(inserted.whatsapp_channel_id).toBe('chan-123');
     expect(updatedChannel).toBeDefined();
-    expect(updatedChannel.ai_agent_id).toBe('preset-created-1');
+    expect(channel.ai_agent_id).toBe('preset-created-1');
     expect(updatedAiConfig).toBeDefined();
-    expect(updatedAiConfig.is_active).toBe(true);
+    expect(aiConfig.is_active).toBe(true);
     expect(updatedSdr).toBeDefined();
-    expect(updatedSdr.is_active).toBe(true);
-    expect(updatedSdr.agent_name).toBe('Dra. Beatriz - OdontoPrime');
+    expect(sdr.is_active).toBe(true);
+    expect(sdr.agent_name).toBe('Dra. Beatriz - OdontoPrime');
   });
 });
