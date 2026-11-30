@@ -237,10 +237,11 @@ export async function POST(request: Request) {
       requestedServiceNames?: string[];
     }> = [];
 
+    type ExistingStaff = { id: string; name: string };
     for (const raw of staff as Array<Record<string, unknown>>) {
       const name = String(raw.name ?? '').trim();
       if (!name) continue;
-      const matched =
+      const matched: ExistingStaff | undefined =
         (raw.id && existingStaffById.get(String(raw.id))) ||
         existingStaffByName.get(name.toLowerCase());
 
