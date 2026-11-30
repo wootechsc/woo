@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
   }
 
   let landingPath = "/dashboard";
-  if (authData.user && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (authData?.user && process.env.SUPABASE_SERVICE_ROLE_KEY) {
     const admin = createAdminClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
