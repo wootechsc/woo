@@ -39,6 +39,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import type { BuilderNode } from "@/components/flows/shared";
 
 /**
  * Flows list page.
@@ -105,7 +106,7 @@ function FlowsPageContent() {
   async function handleImportOrGenerate(data: {
     name: string;
     trigger_config?: Record<string, unknown>;
-    nodes: Array<Record<string, unknown>>;
+    nodes: BuilderNode[];
   }) {
     setCreating(true);
     try {

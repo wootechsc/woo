@@ -90,7 +90,7 @@ IMPORTANTE: Responda ESTRITAMENTE em formato JSON puro, sem blocos de markdown e
       messages: [{ role: 'user', content: generationPrompt }],
     });
 
-    let parsedResult: any = null;
+    let parsedResult: unknown = null;
     try {
       const cleanJson = text
         .replace(/```json/gi, '')

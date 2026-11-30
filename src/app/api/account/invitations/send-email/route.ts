@@ -12,7 +12,6 @@ import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { getT } from "@/lib/i18n/translate";
 import {
   sendInviteMember,
-  type InviteMemberParams,
 } from "@/lib/email/service";
 
 const t = getT("Api");

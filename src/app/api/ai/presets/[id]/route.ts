@@ -17,8 +17,8 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       return NextResponse.json({ error: 'ID do preset é obrigatório' }, { status: 400 });
     }
 
-    const body = await request.json().catch(() => ({}));
-    const updates: Record<string, any> = {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const updates: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
 
@@ -53,7 +53,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     // Gerenciamento de instâncias vinculadas
     let nextChannelIds: string[] | undefined = undefined;
     if ('whatsapp_channel_ids' in body && Array.isArray(body.whatsapp_channel_ids)) {
-      nextChannelIds = body.whatsapp_channel_ids.filter((chId: any) => typeof chId === 'string' && chId.trim());
+      nextChannelIds = body.whatsapp_channel_ids.filter((chId): chId is string => typeof chId === 'string' && chId.trim().length > 0);
       updates.whatsapp_channel_ids = nextChannelIds;
       updates.whatsapp_channel_id = (nextChannelIds && nextChannelIds[0]) || null;
     } else if ('whatsapp_channel_id' in body) {
@@ -100,7 +100,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         .eq('account_id', accountId)
         .maybeSingle();
 
-      const existingRules = (existingPreset?.handoff_rules as Record<string, any>) || {};
+      const existingRules = (existingPreset?.handoff_rules as Record<string, unknown>) || {};
       updates.handoff_rules = {
         ...existingRules,
         booking_url: body.booking_url,

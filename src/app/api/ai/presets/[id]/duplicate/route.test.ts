@@ -3,8 +3,8 @@ import { POST as duplicatePreset } from './route';
 
 vi.mock('@/lib/auth/account', () => ({
   requireRole: vi.fn(),
-  toErrorResponse: (err: any) =>
-    new Response(JSON.stringify({ error: err?.message || 'Error' }), { status: 500 }),
+  toErrorResponse: (err: unknown) =>
+    new Response(JSON.stringify({ error: err instanceof Error ? err.message : 'Error' }), { status: 500 }),
 }));
 
 describe('Duplicate Agent Preset API', () => {
@@ -15,7 +15,7 @@ describe('Duplicate Agent Preset API', () => {
   it('duplicates an existing agent with a new name and clears instance binding to avoid conflicts', async () => {
     const { requireRole } = await import('@/lib/auth/account');
 
-    let insertedPayload: any = null;
+    let insertedPayload: Record<string, unknown> | null = null;
 
     const mockSupabase = {
       from: vi.fn((table: string) => {
@@ -44,7 +44,7 @@ describe('Duplicate Agent Preset API', () => {
                 }),
               }),
             }),
-            insert: (payload: any) => {
+            insert: (payload: Record<string, unknown>) => {
               insertedPayload = payload;
               return {
                 select: () => ({
@@ -65,7 +65,7 @@ describe('Duplicate Agent Preset API', () => {
       }),
     };
 
-    (requireRole as any).mockResolvedValue({
+    vi.mocked(requireRole).mockResolvedValue({
       supabase: mockSupabase,
       accountId: 'acc-123',
       userId: 'user-123',
