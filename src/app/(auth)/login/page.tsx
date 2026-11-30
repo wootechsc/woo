@@ -54,6 +54,8 @@ function LoginPageInner() {
     setError(null);
     setLoading(true);
 
+    let landingPath: string | undefined;
+
     try {
       disableMockMode();
 
@@ -71,6 +73,7 @@ function LoginPageInner() {
         setLoading(false);
         return;
       }
+      landingPath = loginData.landingPath;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro na conexão com o servidor");
       setLoading(false);
@@ -79,7 +82,7 @@ function LoginPageInner() {
 
     const destination = inviteToken
       ? `/join/${encodeURIComponent(inviteToken)}`
-      : loginData.landingPath || "/dashboard";
+      : landingPath || "/dashboard";
     window.location.href = destination;
   };
 
