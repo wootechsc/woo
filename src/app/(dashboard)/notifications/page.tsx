@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@/types";
 import { Bell, CheckCheck, Loader2, UserPlus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { ptBR } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -204,6 +205,13 @@ export default function NotificationsPage() {
           {notifications.map((n) => {
             const Icon = TYPE_ICON[n.type] ?? Bell;
             const isUnread = !n.read_at;
+            const contactName = n.body?.match(/conversation with (.+)$/i)?.[1];
+            const title = n.type === "conversation_assigned"
+              ? t("conversationAssignedTitle")
+              : n.title;
+            const body = n.type === "conversation_assigned" && contactName
+              ? t("conversationAssignedBody", { contact: contactName })
+              : n.body;
             return (
               <li key={n.id}>
                 <button
@@ -238,7 +246,7 @@ export default function NotificationsPage() {
                           isUnread ? "text-foreground" : "text-muted-foreground",
                         )}
                       >
-                        {n.title}
+                        {title}
                       </span>
                       {isUnread && (
                         <span
@@ -247,14 +255,15 @@ export default function NotificationsPage() {
                         />
                       )}
                     </div>
-                    {n.body && (
+                    {body && (
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {n.body}
+                        {body}
                       </p>
                     )}
                     <p className="mt-1 text-[11px] text-muted-foreground/70">
                       {formatDistanceToNow(new Date(n.created_at), {
                         addSuffix: true,
+                        locale: ptBR,
                       })}
                     </p>
                   </div>

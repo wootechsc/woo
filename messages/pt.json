@@ -2498,6 +2498,8 @@
     "emptyTitle": "Nenhuma notificação ainda",
     "emptyDesc": "Você verá um alerta aqui quando alguém atribuir uma conversa a você.",
     "unread": "Não lidas"
+    ,"conversationAssignedTitle": "Nova conversa atribuída"
+    ,"conversationAssignedBody": "Uma conversa com {contact} foi atribuída a você"
   },
   "Agents": {
     "title": "Agentes de IA",

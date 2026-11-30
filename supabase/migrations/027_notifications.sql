@@ -97,9 +97,8 @@ BEGIN
     NEW.id,
     NEW.contact_id,
     auth.uid(),
-    'New conversation assigned',
-    COALESCE(v_actor_name, 'Someone') || ' assigned you a conversation with '
-      || COALESCE(v_contact_name, 'a contact')
+    'Nova conversa atribuída',
+    'Uma conversa com ' || COALESCE(v_contact_name, 'um contato') || ' foi atribuída a você'
   );
 
   RETURN NEW;
