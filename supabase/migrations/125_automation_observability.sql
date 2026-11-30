@@ -1,4 +1,4 @@
--- 122_automation_observability.sql
+-- 125_automation_observability.sql
 -- Additive and idempotent indexes for the automation operations dashboard.
 -- No data is rewritten and the Hermes execution contract is unchanged.
 

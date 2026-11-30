@@ -133,18 +133,6 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       return
     }
 
-    if (inboundMessageId || contact?.phone) {
-      await showTypingIndicator(db, accountId, conversationId, contact?.phone, inboundMessageId)
-    }
-
-    // Ground the reply in the account's knowledge base (RAG)
-    const knowledge = await retrieveKnowledge(
-      db,
-      accountId,
-      config,
-      latestUserMessage(messages),
-    )
-
     // Check if an AI agent is bound specifically to this WhatsApp instance / channel / omnichannel
     let activeAgentPreset: {
       name: string
@@ -266,6 +254,18 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
     // the AI dispatcher runs. It must not suppress an agent explicitly bound
     // to this WhatsApp channel, while a human-owned conversation still wins.
     if (conv.assigned_agent_id && !channelBoundAgent) return
+
+    if (inboundMessageId || contact?.phone) {
+      await showTypingIndicator(db, accountId, conversationId, contact?.phone, inboundMessageId)
+    }
+
+    // Ground the reply in the account's knowledge base (RAG)
+    const knowledge = await retrieveKnowledge(
+      db,
+      accountId,
+      config,
+      latestUserMessage(messages),
+    )
 
     // Resolve SDR persona and objection context
     let sdrContext:

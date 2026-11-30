@@ -10282,23 +10282,6 @@ CREATE POLICY whatsapp_api_reseller_settings_platform ON public.whatsapp_api_res
 
 
 -- ------------------------------------------------------------
--- MIGRATION: 122_automation_observability.sql
--- ------------------------------------------------------------
--- 122_automation_observability.sql
--- Additive and idempotent indexes for the automation operations dashboard.
--- No data is rewritten and the Hermes execution contract is unchanged.
-
-CREATE INDEX IF NOT EXISTS idx_automations_account_updated
-  ON automations (account_id, updated_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_automation_logs_account_status_created
-  ON automation_logs (account_id, status, created_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_automation_logs_automation_status_created
-  ON automation_logs (automation_id, status, created_at DESC);
-
-
--- ------------------------------------------------------------
 -- MIGRATION: 122_billing_settlement.sql
 -- ------------------------------------------------------------
 -- NULL keeps plans without an approved commercial price out of checkout.
@@ -10452,6 +10435,23 @@ DROP POLICY IF EXISTS woomaps_campaigns_account ON public.woomaps_campaigns;
 CREATE POLICY woomaps_campaigns_account ON public.woomaps_campaigns FOR ALL USING (public.is_account_member(account_id, 'viewer')) WITH CHECK (public.is_account_member(account_id, 'agent'));
 DROP POLICY IF EXISTS woomaps_capture_account ON public.woomaps_capture_events;
 CREATE POLICY woomaps_capture_account ON public.woomaps_capture_events FOR SELECT USING (public.is_account_member(account_id, 'viewer'));
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 125_automation_observability.sql
+-- ------------------------------------------------------------
+-- 125_automation_observability.sql
+-- Additive and idempotent indexes for the automation operations dashboard.
+-- No data is rewritten and the Hermes execution contract is unchanged.
+
+CREATE INDEX IF NOT EXISTS idx_automations_account_updated
+  ON automations (account_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_automation_logs_account_status_created
+  ON automation_logs (account_id, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_automation_logs_automation_status_created
+  ON automation_logs (automation_id, status, created_at DESC);
 
 
 -- ------------------------------------------------------------
