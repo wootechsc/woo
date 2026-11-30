@@ -11,19 +11,23 @@ import { getTemplateById } from '@/lib/ai/agent-templates';
  * 3. Garante ai_configs ativo (system_prompt, is_active: true, auto_reply_enabled: true)
  * 4. Atualiza/upsert em sdr_configurations (agent_name, company_pitch, objection_playbook, is_active: true)
  */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export async function POST(request: Request) {
   try {
     const { supabase, accountId } = await requireRole('admin');
 
-    const body = await request.json().catch(() => ({}));
-    const templateId = body?.templateId;
-    const presetId = body?.presetId;
-    const customAgent = body?.customAgent;
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const templateId = typeof body.templateId === 'string' ? body.templateId : null;
+    const presetId = typeof body.presetId === 'string' ? body.presetId : null;
+    const customAgent = isRecord(body.customAgent) ? body.customAgent : null;
 
     // Campos personalizáveis passados pelo usuário ao aplicar/ativar
     const customName = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : null;
     const rawChannelIds = Array.isArray(body?.whatsapp_channel_ids)
-      ? body.whatsapp_channel_ids.filter((id: any) => typeof id === 'string' && id.trim())
+      ? body.whatsapp_channel_ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
       : [];
     const rawChannelId = body?.whatsapp_channel_id;
     const singleChannelId = rawChannelId && rawChannelId !== 'all' ? String(rawChannelId).trim() : null;
@@ -262,7 +266,7 @@ export async function POST(request: Request) {
       .eq('account_id', accountId)
       .maybeSingle();
 
-    const existingHandoff = (existingSdr?.handoff_rules as Record<string, any>) || {};
+    const existingHandoff = (existingSdr?.handoff_rules as Record<string, unknown>) || {};
 
     if (existingSdr) {
       await supabase

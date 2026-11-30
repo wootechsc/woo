@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { GET as getPresets, POST as postPresets } from './route';
+import { GET as getPresets } from './route';
 import { POST as applyPreset } from './apply/route';
+
+type TestPayload = Record<string, unknown>;
 
 vi.mock('@/lib/auth/account', () => ({
   requireRole: vi.fn(),
-  toErrorResponse: (err: any) =>
-    new Response(JSON.stringify({ error: err?.message || 'Error' }), { status: 500 }),
+  toErrorResponse: (err: unknown) =>
+    new Response(JSON.stringify({ error: err instanceof Error ? err.message : 'Error' }), { status: 500 }),
 }));
 
 describe('AI Agent Presets & Templates API', () => {
@@ -64,7 +66,7 @@ describe('AI Agent Presets & Templates API', () => {
       }),
     });
 
-    (requireRole as any).mockResolvedValue({
+    vi.mocked(requireRole).mockResolvedValue({
       supabase: {
         from: vi.fn((table: string) => {
           if (table === 'ai_agent_presets') {
@@ -78,7 +80,7 @@ describe('AI Agent Presets & Templates API', () => {
           }
           return {};
         }),
-      },
+      } as never,
       accountId: 'acc-123',
       userId: 'user-123',
     });
@@ -99,16 +101,16 @@ describe('AI Agent Presets & Templates API', () => {
   it('POST /api/ai/presets/apply applies a template, saves preset and links instance', async () => {
     const { requireRole } = await import('@/lib/auth/account');
 
-    let updatedAiConfig: any = null;
-    let updatedSdr: any = null;
-    let insertedPreset: any = null;
-    let updatedChannel: any = null;
+    let updatedAiConfig: TestPayload | null = null;
+    let updatedSdr: TestPayload | null = null;
+    let insertedPreset: TestPayload | null = null;
+    let updatedChannel: TestPayload | null = null;
 
     const mockSupabase = {
       from: (table: string) => {
         if (table === 'ai_agent_presets') {
           return {
-            insert: (payload: any) => {
+            insert: (payload: TestPayload) => {
               insertedPreset = payload;
               return {
                 select: () => ({
@@ -120,7 +122,7 @@ describe('AI Agent Presets & Templates API', () => {
         }
         if (table === 'whatsapp_channels') {
           return {
-            update: (payload: any) => {
+            update: (payload: TestPayload) => {
               updatedChannel = payload;
               return {
                 eq: () => ({
@@ -140,7 +142,7 @@ describe('AI Agent Presets & Templates API', () => {
                 maybeSingle: () => Promise.resolve({ data: { id: 'ai-cfg-1', provider: 'freellm' } }),
               }),
             }),
-            update: (payload: any) => {
+            update: (payload: TestPayload) => {
               updatedAiConfig = payload;
               return { eq: () => Promise.resolve({ error: null }) };
             },
@@ -153,7 +155,7 @@ describe('AI Agent Presets & Templates API', () => {
                 maybeSingle: () => Promise.resolve({ data: { id: 'sdr-cfg-1', handoff_rules: { min_bant_score: 75 } } }),
               }),
             }),
-            update: (payload: any) => {
+            update: (payload: TestPayload) => {
               updatedSdr = payload;
               return { eq: () => Promise.resolve({ error: null }) };
             },
@@ -163,8 +165,8 @@ describe('AI Agent Presets & Templates API', () => {
       },
     };
 
-    (requireRole as any).mockResolvedValue({
-      supabase: mockSupabase,
+    vi.mocked(requireRole).mockResolvedValue({
+      supabase: mockSupabase as never,
       accountId: 'acc-123',
       userId: 'user-123',
     });
@@ -185,6 +187,7 @@ describe('AI Agent Presets & Templates API', () => {
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
     expect(insertedPreset).toBeDefined();
+    if (!insertedPreset || !updatedChannel || !updatedAiConfig || !updatedSdr) return;
     expect(insertedPreset.name).toBe('Dra. Beatriz - OdontoPrime');
     expect(insertedPreset.whatsapp_channel_id).toBe('chan-123');
     expect(updatedChannel).toBeDefined();

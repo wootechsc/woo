@@ -66,7 +66,7 @@ describe('Duplicate Agent Preset API', () => {
     };
 
     vi.mocked(requireRole).mockResolvedValue({
-      supabase: mockSupabase,
+      supabase: mockSupabase as never,
       accountId: 'acc-123',
       userId: 'user-123',
     });
@@ -83,6 +83,8 @@ describe('Duplicate Agent Preset API', () => {
     const data = await res.json();
     expect(data.preset).toBeDefined();
     expect(data.preset.name).toBe('Corretor ImobIA (Cópia)');
+    expect(insertedPayload).not.toBeNull();
+    if (!insertedPayload) return;
     expect(insertedPayload.whatsapp_channel_id).toBeNull();
     expect(insertedPayload.whatsapp_channel_ids).toEqual([]);
     expect(insertedPayload.flow_id).toBe('flow-triagem-1');
