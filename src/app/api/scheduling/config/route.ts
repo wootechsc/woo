@@ -222,11 +222,12 @@ export async function POST(request: Request) {
       .select('id,name')
       .eq('account_id', ctx.accountId);
 
+    const existingStaffRows = (existingStaffList ?? []) as Array<{ id: string; name: string }>;
     const existingStaffById = new Map(
-      (existingStaffList ?? []).map((st) => [st.id, st])
+      existingStaffRows.map((st) => [st.id, st] as const)
     );
     const existingStaffByName = new Map(
-      (existingStaffList ?? []).map((st) => [st.name.toLowerCase(), st])
+      existingStaffRows.map((st) => [st.name.toLowerCase(), st] as const)
     );
 
     const savedStaff: Array<{
