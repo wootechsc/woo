@@ -81,7 +81,7 @@ export function BottomNav({ onOpenMenu, hidden = false }: BottomNavProps) {
   return (
     <nav
       aria-label="Navegação inferior mobile"
-      className="fixed bottom-0 left-0 right-0 z-40 flex h-16 items-center justify-around border-t border-border/80 bg-background/95 px-2 backdrop-blur-md shadow-lg lg:hidden"
+      className="safe-area-bottom fixed bottom-0 left-0 right-0 z-40 flex min-h-16 items-center justify-around border-t border-border/80 bg-background/95 px-2 shadow-lg backdrop-blur-md lg:hidden"
     >
       {navItems.map((item) => {
         const Icon = item.icon;

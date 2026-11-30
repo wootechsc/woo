@@ -98,7 +98,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <MobileNavContext.Provider value={{ hideBottomNav, setHideBottomNav }}>
-      <div className="flex h-screen overflow-hidden bg-background">
+      <div className="flex h-[100svh] overflow-hidden bg-background">
         {/* Reports this tab's online/away presence once we know a user is
             signed in. Headless — renders nothing. */}
         <PresenceHeartbeat />
@@ -163,7 +163,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
               isFlowEditor
                 ? "p-0 overflow-hidden flex flex-col"
                 : cn(
-                  "overflow-y-auto p-4 sm:p-6",
+                  "overflow-y-auto p-3 sm:p-6",
                   !shouldHideBottomNav && "pb-20 lg:pb-6"
                 )
             )}

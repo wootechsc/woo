@@ -21,6 +21,7 @@ import {
 import { disableMockMode } from "@/lib/mock/mock-data";
 import { WooChatLogo } from "@/components/brand/wootech-logo";
 import { ModeToggle } from "@/components/layout/mode-toggle";
+import { PwaBootstrap } from "@/components/pwa/pwa-bootstrap";
 
 export default function LoginPage() {
   return (
@@ -80,7 +81,7 @@ function LoginPageInner() {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-background overflow-hidden flex flex-col lg:grid lg:grid-cols-12 selection:bg-primary/20">
+    <div className="relative min-h-[100svh] w-full overflow-x-hidden bg-background selection:bg-primary/20 lg:grid lg:grid-cols-12">
       {/* Background Decorative Ambient Shapes (Orange Wave Accents) */}
       <div className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-gradient-to-br from-[#FF7A00] to-[#FFA85C] opacity-20 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-32 -right-32 w-[30rem] h-[30rem] rounded-full bg-gradient-to-tl from-[#FF6A00] to-[#FF944D] opacity-15 blur-3xl" />
@@ -92,7 +93,7 @@ function LoginPageInner() {
       </div>
 
       {/* LEFT COLUMN: Hero / Features / Value Proposition */}
-      <div className="relative lg:col-span-7 xl:col-span-7 p-6 sm:p-10 lg:p-14 xl:p-16 flex flex-col justify-between z-10">
+      <div className="relative z-10 flex flex-col justify-between p-5 sm:p-10 lg:col-span-7 lg:p-14 xl:p-16">
         {/* Brand Header */}
         <div className="pt-2">
           <Link
@@ -113,8 +114,8 @@ function LoginPageInner() {
         </div>
 
         {/* Hero Pitch */}
-        <div className="my-8 lg:my-auto max-w-2xl">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-foreground tracking-tight leading-[1.12]">
+        <div className="my-8 max-w-2xl lg:my-auto">
+          <h1 className="text-3xl font-black leading-[1.12] tracking-tight text-foreground sm:text-4xl lg:text-5xl">
             Converse, atenda,
             <br />
             automatize e{" "}
@@ -141,7 +142,7 @@ function LoginPageInner() {
           </p>
 
           {/* 6 Feature Badges Grid */}
-          <div className="mt-8 sm:mt-10 grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
+          <div className="mt-8 hidden grid-cols-1 gap-5 sm:grid sm:grid-cols-2 sm:gap-6 lg:grid">
             {/* 1. WhatsApp nativo */}
             <div className="flex items-start gap-3.5">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FF6A00]/10 text-[#FF6A00] border border-[#FF6A00]/15 shadow-xs">
@@ -231,8 +232,8 @@ function LoginPageInner() {
       </div>
 
       {/* RIGHT COLUMN: Floating Login Card */}
-      <div className="relative lg:col-span-5 xl:col-span-5 flex items-center justify-center p-4 sm:p-8 lg:p-10 z-10">
-        <div className="w-full max-w-md rounded-2xl border border-border/70 bg-card p-6 sm:p-9 shadow-2xl transition-all">
+      <div className="relative z-10 flex items-center justify-center p-4 pb-8 sm:p-8 lg:col-span-5 lg:p-10">
+        <div className="w-full max-w-md rounded-2xl border border-border/70 bg-card p-5 shadow-2xl transition-all sm:p-9">
           {/* Card Top Logo - Destacado e Conectado com a Identidade */}
           <div className="flex flex-col items-center justify-center mb-6">
             <div className="relative inline-flex items-center justify-center px-6 py-3.5 rounded-2xl bg-gradient-to-b from-[#FF7A00]/10 via-[#FF7A00]/5 to-transparent border border-[#FF7A00]/25 shadow-md shadow-[#FF7A00]/10 backdrop-blur-xs transition-all hover:border-[#FF7A00]/40 hover:shadow-lg hover:shadow-[#FF7A00]/15">
@@ -334,6 +335,10 @@ function LoginPageInner() {
 
 
           </form>
+
+          <div className="mt-4">
+            <PwaBootstrap />
+          </div>
 
           {/* Footer Signup Link */}
           <div className="mt-6 text-center text-xs text-muted-foreground">

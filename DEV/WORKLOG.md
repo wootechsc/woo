@@ -1,5 +1,14 @@
 # DEV/WORKLOG.md — o que mudou
 
+## 2026-11-29 — Base PWA e entrada mobile
+
+- Adicionado manifesto PWA com nome, ícones, tema, escopo e abertura em modo standalone.
+- Adicionado service worker com fallback de navegação e cache limitado ao shell; APIs e páginas autenticadas continuam dependentes da rede.
+- Adicionado botão de instalação usando `beforeinstallprompt`, exibido quando o navegador oferece a instalação.
+- Ajustado o login para priorizar logo, e-mail e senha em telas pequenas, ocultando o painel promocional secundário até o breakpoint grande.
+- Adicionados limites globais contra overflow horizontal, suporte à área segura de iPhone e altura `100svh` no shell autenticado.
+- Verificação adicional: `node_modules` está incompleto (Next, TypeScript, ESLint e Vitest ausentes); `npm ci --ignore-scripts --no-audit --no-fund` ficou preso na resolução do `idealTree`, indicando bloqueio de registry/rede no ambiente.
+
 ## 2026-11-28 — Paridade de entrada do WAHA
 
 - Novas conversas recebidas pelo WAHA usam o rodízio da conta quando a instância não tem um responsável humano configurado.

@@ -5,7 +5,9 @@ import { ImageResponse } from "next/og";
 // bubble with the 3 horizontal ellipsis dots.
 
 export const runtime = "edge";
-export const size = { width: 32, height: 32 };
+// A square 192px asset is usable both as a browser icon and as the primary
+// install icon in the PWA manifest.
+export const size = { width: 192, height: 192 };
 export const contentType = "image/png";
 
 export default function Icon() {

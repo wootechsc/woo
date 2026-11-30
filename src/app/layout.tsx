@@ -8,6 +8,7 @@ import "./globals.css";
 import { BrandProvider } from "@/components/brand/brand-provider";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { ThemedToaster } from "@/components/themed-toaster";
+import { PwaBootstrap } from "@/components/pwa/pwa-bootstrap";
 import {
   DEFAULT_MODE,
   DEFAULT_THEME,
@@ -151,6 +152,7 @@ export default async function RootLayout({
           <BrandProvider>
             <ThemeProvider>
               {children}
+              <PwaBootstrap />
               <ThemedToaster />
             </ThemeProvider>
           </BrandProvider>
