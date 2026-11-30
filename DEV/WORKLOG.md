@@ -3251,3 +3251,12 @@ Formato: `[data] o quê · por quê · arquivos`.
   `mega_admin`; o perfil existente permaneceu como `owner` na conta atual.
 - Verificação direta no PostgreSQL confirmou `account_role = owner` e
   `platform_role = mega_admin`. Nenhuma senha foi alterada.
+
+# 2026-11-30 — Correção de privilégios do Supabase em produção
+
+- Os logs do navegador confirmaram erro `42501` por ausência de `GRANT` para o
+  papel `authenticated`, afetando `profiles` e demais tabelas do dashboard.
+- Criada e aplicada a migração `133_authenticated_table_grants.sql`, mantendo
+  o bloqueio intencional de leitura das tabelas de conexões e workflows n8n.
+- Verificados os privilégios de `authenticated` em `profiles`, `messages` e
+  `contacts` após a aplicação.
