@@ -714,8 +714,12 @@ export async function POST(request: NextRequest) {
             last_message_text: previewText,
             last_message_at: nowIso,
             unread_count: isOutboundFromPhone ? unreadCount : unreadCount + 1,
-            ...(channel.human_fallback_user_id && !channel.ai_agent_id && !isOutboundFromPhone
-              ? { assigned_agent_id: channel.human_fallback_user_id }
+            ...(!isOutboundFromPhone
+              ? channel.ai_agent_id
+                ? { assigned_agent_id: null }
+                : channel.human_fallback_user_id
+                  ? { assigned_agent_id: channel.human_fallback_user_id }
+                  : {}
               : {}),
             updated_at: nowIso,
           })

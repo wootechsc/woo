@@ -110,7 +110,6 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       .maybeSingle()
     if (convErr || !conv) return
     if (conv.ai_autoreply_disabled) return // handed off / turned off
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
     const { data: contact } = await db
       .from('contacts')
@@ -417,11 +416,8 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
     }
 
     const { data: claimed, error: claimErr } = await db.rpc(
-      'claim_ai_reply_slot',
-      {
-        conversation_id: conversationId,
-        max_replies: config.autoReplyMaxPerConversation,
-      },
+      'claim_ai_reply_slot_unlimited',
+      { conversation_id: conversationId },
     )
     if (claimErr) {
       console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
