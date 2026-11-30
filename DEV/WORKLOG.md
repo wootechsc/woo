@@ -3260,3 +3260,9 @@ Formato: `[data] o quê · por quê · arquivos`.
   o bloqueio intencional de leitura das tabelas de conexões e workflows n8n.
 - Verificados os privilégios de `authenticated` em `profiles`, `messages` e
   `contacts` após a aplicação.
+
+# 2026-11-30 — Navegação do Mega Admin somente no menu lateral
+
+- Removidos o cabeçalho e as abas horizontais do topo de `/platform`.
+- Mantida a navegação completa no menu lateral esquerdo, sem alterar rotas ou permissões.
+- Verificação: `npm run typecheck` e `git diff --check` aprovados.

@@ -18,8 +18,6 @@ import {
   Network,
   ArrowRight,
   CheckCircle2,
-  ShieldCheck,
-  Mail,
 } from 'lucide-react';
 import {
   Card,
@@ -132,109 +130,6 @@ export default function PlatformAdminPage() {
 
   return (
     <div className="space-y-8">
-      {/* Top Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="bg-primary/10 text-primary inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Governança Global
-            </span>
-            <span className="text-muted-foreground text-xs">
-              Cluster Swarm: woo-core-01
-            </span>
-          </div>
-          <h1 className="text-foreground mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-            Mega Admin — Plataforma Wootech
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            Visão unificada da infraestrutura SaaS, nós de processamento,
-            revendas parceiras e tenancy.
-          </p>
-        </div>
-      </div>
-
-      {/* Sub-Navigation Quick Tabs */}
-      <div className="border-border flex items-center gap-2 overflow-x-auto border-b pb-3 text-sm">
-        <Link
-          href="/platform"
-          className="bg-primary text-primary-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium shadow-sm transition-all"
-        >
-          <Activity className="h-3.5 w-3.5" />
-          <span>Visão Geral</span>
-        </Link>
-        <Link
-          href="/platform/resellers"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Building2 className="h-3.5 w-3.5" />
-          <span>Revendas Parceiras</span>
-        </Link>
-        <Link
-          href="/platform/licenses"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <KeyRound className="h-3.5 w-3.5" />
-          <span>Licenças & Clusters</span>
-        </Link>
-        <Link
-          href="/platform/plans"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Planos & Cotas</span>
-        </Link>
-        <Link
-          href="/platform/whatsapp-api"
-          className="bg-orange-500/10 text-orange-700 hover:bg-orange-500/20 flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all dark:text-orange-300"
-        >
-          <Radio className="h-3.5 w-3.5" />
-          <span>Minha API — Planos & Revendas</span>
-        </Link>
-        <Link
-          href="/platform/payment-connections"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <CreditCard className="h-3.5 w-3.5" />
-          <span>Meios de Pagamento</span>
-        </Link>
-        <Link
-          href="/platform/modules"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Módulos</span>
-        </Link>
-        <Link
-          href="/platform/tenants"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Users className="h-3.5 w-3.5" />
-          <span>Usuários & Contas</span>
-        </Link>
-        <Link
-          href="/platform/audit"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Activity className="h-3.5 w-3.5" />
-          <span>Auditoria</span>
-        </Link>
-        <Link
-          href="/platform/freellm"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Radio className="h-3.5 w-3.5 text-amber-500" />
-          <span>FreeLLM & Créditos IA</span>
-        </Link>
-        <Link
-          href="/platform/emails"
-          className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all"
-        >
-          <Mail className="h-3.5 w-3.5" />
-          <span>E-mails</span>
-        </Link>
-      </div>
-
       {/* Global Metrics Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-border bg-card">
