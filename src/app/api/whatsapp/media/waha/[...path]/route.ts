@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { wahaSessions } from '@/lib/whatsapp/providers/waha-provider';
+import { createMediaResponse } from '@/lib/media/range-response';
 
 function admin() {
   return createAdminClient(
@@ -11,7 +12,7 @@ function admin() {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
   const supabase = await createServerClient();
@@ -57,13 +58,12 @@ export async function GET(
 
   try {
     const downloaded = await wahaSessions.downloadFile(relativePath);
-    return new NextResponse(new Uint8Array(downloaded.buffer), {
-      status: 200,
-      headers: {
-        'Content-Type': downloaded.contentType || 'application/octet-stream',
-        'Cache-Control': 'private, max-age=86400',
-      },
-    });
+    return createMediaResponse(
+      request,
+      downloaded.buffer,
+      downloaded.contentType || 'application/octet-stream',
+      'private, max-age=86400',
+    );
   } catch {
     // Fallback: if WAHA cleaned up its ephemeral /tmp file, check if the message
     // metadata in Supabase has an embedded base64 jpegThumbnail.

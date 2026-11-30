@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { resolveProvider } from '@/lib/whatsapp/providers'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { getT } from '@/lib/i18n/translate'
+import { createMediaResponse } from '@/lib/media/range-response'
 
 const t = getT('Api')
 
@@ -77,13 +78,12 @@ export async function GET(
       accessToken,
     })
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        'Content-Type': contentType || mediaInfo.mimeType || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=86400',
-      },
-    })
+    return createMediaResponse(
+      request,
+      buffer,
+      contentType || mediaInfo.mimeType || 'application/octet-stream',
+      'public, max-age=86400',
+    )
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error)
     return NextResponse.json(
