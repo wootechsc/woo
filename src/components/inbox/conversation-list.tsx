@@ -111,14 +111,6 @@ export function ConversationList({
     [canViewAllConversations, conversations, currentUserId],
   );
 
-  const directCount = useMemo(
-    () => visibleConversations.filter((c) => !c.contact?.phone?.includes("@g.us")).length,
-    [visibleConversations]
-  );
-  const groupsCount = useMemo(
-    () => visibleConversations.filter((c) => Boolean(c.contact?.phone?.includes("@g.us"))).length,
-    [visibleConversations]
-  );
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
   // Broadcast audience filtering. Company is an exact match on the field.
@@ -367,9 +359,9 @@ export function ConversationList({
           <button
             type="button"
             onClick={() => setChatTab("direct")}
-            title={`${t("tabDirect")} (${directCount})`}
+            title={t("tabDirect")}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all min-w-0",
+              "flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all",
               chatTab === "direct"
                 ? "bg-card text-foreground shadow-sm font-semibold"
                 : "text-muted-foreground hover:text-foreground"
@@ -377,18 +369,13 @@ export function ConversationList({
           >
             <MessageSquare className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{t("tabDirect")}</span>
-            {directCount > 0 && (
-              <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 text-[10px] font-semibold shrink-0">
-                {directCount}
-              </span>
-            )}
           </button>
           <button
             type="button"
             onClick={() => setChatTab("groups")}
-            title={`${t("tabGroups")} (${groupsCount})`}
+            title={t("tabGroups")}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all min-w-0",
+              "flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all",
               chatTab === "groups"
                 ? "bg-card text-emerald-600 dark:text-emerald-400 shadow-sm font-semibold"
                 : "text-muted-foreground hover:text-foreground"
@@ -396,27 +383,19 @@ export function ConversationList({
           >
             <Users className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{t("tabGroups")}</span>
-            {groupsCount > 0 && (
-              <span className="rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 text-[10px] font-semibold shrink-0">
-                {groupsCount}
-              </span>
-            )}
           </button>
           <button
             type="button"
             onClick={() => setChatTab("all")}
-            title={`${t("tabAll")} (${visibleConversations.length})`}
+            title={t("tabAll")}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all min-w-0",
+              "flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all",
               chatTab === "all"
                 ? "bg-card text-foreground shadow-sm font-semibold"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
             <span className="truncate">{t("tabAll")}</span>
-            <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 text-[10px] font-semibold shrink-0">
-              {visibleConversations.length}
-            </span>
           </button>
         </div>
 
