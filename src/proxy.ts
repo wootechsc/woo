@@ -31,6 +31,7 @@ const PROTECTED_PATHS = [
   '/reseller',
   '/channels',
   '/modules',
+  '/woomaps',
 ];
 
 const WOO_API_HOST = 'minhaapi.wootech.com.br';
