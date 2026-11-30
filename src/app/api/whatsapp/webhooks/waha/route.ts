@@ -123,8 +123,8 @@ async function resolveSenderIdentity(
     message._data?.key?.participantAlt,
     message.remoteJidAlt,
     message.participantAlt,
-    message.sender?.id,
     rawFrom,
+    ...(!fromMe ? [message.sender?.id] : []),
   ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
 
   const lidCandidate =
@@ -150,7 +150,7 @@ async function resolveSenderIdentity(
     }
   }
 
-  const finalJid = phoneJid || rawFrom;
+  const finalJid = phoneJid && !phoneJid.endsWith('@lid') ? phoneJid : '';
   const digits = finalJid.split('@')[0].split(':')[0].replace(/\D/g, '');
   return {
     phone: digits,
@@ -348,6 +348,7 @@ export async function POST(request: NextRequest) {
     const phone = isGroup ? resolvedPhone : normalizeBrazilianWhatsappPhone(resolvedPhone);
 
     if (!phone) {
+      if (lid) return NextResponse.json({ error: 'Telefone do contato ainda indisponível' }, { status: 503 });
       return NextResponse.json({ accepted: true, ignored: 'empty_phone' });
     }
 
@@ -385,6 +386,7 @@ export async function POST(request: NextRequest) {
     // Customer's real name (`_data.pushName` in NOWEB/Baileys, `notifyName` in WEBJS).
     // NEVER use `payload.me.pushName` (that is the connected instance's own name!).
     const customerName: string =
+      (fromMe ? phone : '') ||
       message._data?.pushName ||
       message._data?.notifyName ||
       message.notifyName ||

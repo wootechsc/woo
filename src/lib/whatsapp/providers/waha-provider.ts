@@ -100,12 +100,9 @@ const webhookUrl = () => {
   const raw =
     process.env.WAHA_WEBHOOK_URL ||
     `${(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/+$/, '')}/api/whatsapp/webhooks/waha`;
-  const secret = process.env.WAHA_WEBHOOK_SECRET || process.env.WA_AKG_WEBHOOK_SECRET;
-  if (secret && !raw.includes('secret=')) {
-    const sep = raw.includes('?') ? '&' : '?';
-    return `${raw}${sep}secret=${encodeURIComponent(secret)}`;
-  }
-  return raw;
+  const url = new URL(raw);
+  url.searchParams.delete('secret');
+  return url.toString();
 };
 const webhookEvents = () => {
   const configured = process.env.WAHA_WEBHOOK_EVENTS;
@@ -145,6 +142,11 @@ const sessionConfig = () => ({
   webhooks: [
     {
       url: webhookUrl(),
+      customHeaders: [
+        ...(process.env.WAHA_WEBHOOK_SECRET || process.env.WA_AKG_WEBHOOK_SECRET
+          ? [{ name: 'X-Waha-Webhook-Secret', value: process.env.WAHA_WEBHOOK_SECRET || process.env.WA_AKG_WEBHOOK_SECRET }]
+          : []),
+      ],
       events: webhookEvents(),
     },
   ],
@@ -517,6 +519,7 @@ export const wahaSessions = {
         picture?: string;
         isGroup?: boolean;
         unreadCount?: number;
+        pushName?: string;
       }>
     >(`/api/${session(name)}/chats`),
   getGroups: (name: string) =>

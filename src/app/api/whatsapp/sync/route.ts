@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
           if (c.id && !c.id.endsWith('@g.us')) {
             chatMap.set(c.id, {
               id: c.id,
-              name: c.name,
+              name: c.pushName || c.name,
               picture: c.picture,
               isGroup: Boolean(c.isGroup || c.id.endsWith('@g.us')),
             });
@@ -139,23 +139,34 @@ export async function POST(request: NextRequest) {
 
           const isGroup = Boolean(item.isGroup || item.id.endsWith('@g.us'));
           if (isGroup) continue;
-          const phone = normalizeBrazilianWhatsappPhone(item.id.split('@')[0].split(':')[0]);
+          const isLid = item.id.endsWith('@lid');
+          const peer = isLid
+            ? (await wahaSessions.resolveLid(sessionName, item.id).catch(() => null))?.pn
+            : item.id;
+          if (!peer || !/^\+?\d+(?::\d+)?(?:@(?:c\.us|s\.whatsapp\.net))?$/.test(peer)) continue;
+          const phone = normalizeBrazilianWhatsappPhone(peer.split('@')[0].split(':')[0]);
 
           if (!phone) continue;
 
-          const displayName = item.name || phone;
+          const displayName = item.name && !/^[+\d@.:\s-]+(?:lid)?$/.test(item.name) ? item.name : phone;
 
           // Check existing contact
           let contactId: string | null = null;
           let avatarUrl = item.picture || null;
 
-          const existing = await findExistingContact(db, accountId, phone).catch(() => null);
+          const legacyPhone = item.id.split('@')[0].split(':')[0];
+          const existing = await findExistingContact(db, accountId, phone) ||
+            (isLid ? (await db.from('contacts').select('*').eq('account_id', accountId)
+              .eq('phone', legacyPhone).maybeSingle()).data : null);
 
           if (existing?.id) {
         contactId = existing.id;
         const updates: Record<string, unknown> = {
           updated_at: nowIso,
         };
+        if (isLid && existing.phone === legacyPhone) updates.phone = phone;
+        if (!existing.name || existing.name === existing.phone || existing.name === channel.name)
+          updates.name = displayName;
         if (!existing.avatar_url && avatarUrl) {
           updates.avatar_url = avatarUrl;
         }

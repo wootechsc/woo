@@ -947,7 +947,7 @@ export function MessageThread({
   const isGroup = Boolean(contact.phone?.includes("@g.us") || contact.company === "Grupo WhatsApp");
   const displayName = isGroup
     ? contact.name || "Grupo WhatsApp"
-    : conversation.channel?.name || contactHandle(contact);
+    : contact.name || contactHandle(contact);
   const leadDisplayName = contact.name || (isGroup ? "Grupo WhatsApp" : contactHandle(contact));
   const messageGroups = groupMessagesByDate(messages);
   const currentStatus = STATUS_OPTIONS.find(
