@@ -741,6 +741,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     disableMockMode();
     const supabase = createClient();
+    let origAccountId = impersonation.isImpersonating ? impersonation.originalAccountId : null;
+    let origAccountRole = impersonation.originalAccountRole || "owner";
+    if (!origAccountId && typeof window !== "undefined") {
+      try {
+        const stored = localStorage.getItem("woodesk_impersonation");
+        if (stored) {
+          const parsed = JSON.parse(stored) as {
+            originalAccountId?: string | null;
+            originalAccountRole?: string | null;
+          };
+          if (parsed?.originalAccountId) {
+            origAccountId = parsed.originalAccountId;
+            origAccountRole = parsed.originalAccountRole || "owner";
+          }
+        }
+      } catch { }
+    }
+    if (origAccountId) {
+      try {
+        await fetch("/api/account/impersonate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "exit",
+            originalAccountId: origAccountId,
+            originalAccountRole: origAccountRole,
+          }),
+        });
+      } catch { }
+    }
     try {
       await fetch("/api/account/impersonate", {
         method: "POST",
@@ -772,7 +802,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setReseller(null);
     setActiveContextState("company");
     window.location.href = "/login";
-  }, []);
+  }, [
+    impersonation.isImpersonating,
+    impersonation.originalAccountId,
+    impersonation.originalAccountRole,
+  ]);
 
   const refreshModules = useCallback(async () => {
     await loadAccountModules(account?.id ?? profile?.account_id ?? null);

@@ -28,7 +28,6 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { resolveSection } from '@/components/settings/settings-sections';
 import type { ModuleCode } from '@/lib/saas/modules';
 import {
   VERTICAL_MODULES,
@@ -113,7 +112,7 @@ export function buildCompanyNavItems({
     group: 'support',
   });
   items.push({
-    href: '/settings?tab=quick-replies',
+    href: '/settings/quick-replies',
     labelKey: 'quickReplies',
     icon: Zap,
     group: 'support',
@@ -260,7 +259,7 @@ export function buildCompanyNavItems({
       adminOnly: true,
     });
     items.push({
-      href: '/settings?tab=segment',
+      href: '/settings/segment',
       labelKey: 'customizeModules',
       icon: SlidersHorizontal,
       group: 'settings',
@@ -271,21 +270,21 @@ export function buildCompanyNavItems({
   if (canManageMembers) {
     items.push(
       {
-        href: '/settings?tab=integrations',
+        href: '/settings/integrations',
         labelKey: 'integrations',
         icon: PlugZap,
         group: 'settings',
         adminOnly: true,
       },
       {
-        href: '/settings?tab=members',
+        href: '/settings/members',
         labelKey: 'members',
         icon: UsersRound,
         group: 'settings',
         adminOnly: true,
       },
       {
-        href: '/settings?tab=routing',
+        href: '/settings/routing',
         labelKey: 'routing',
         icon: Route,
         group: 'settings',
@@ -299,18 +298,14 @@ export function buildCompanyNavItems({
 
 export function getActiveCompanyNavHref(
   pathname: string,
-  tab: string | null,
+  _tab: string | null,
   items: readonly Pick<CompanyNavItem, 'href'>[],
 ): string | undefined {
-  if (pathname === '/settings') {
-    const settingsHref = `/settings?tab=${resolveSection(tab)}`;
-    return items.find(({ href }) => href === settingsHref)?.href
-      ?? items.find(({ href }) => href === '/settings')?.href;
-  }
+  const exact = items.find(({ href }) => pathname === href);
+  if (exact) return exact.href;
 
   return items.find(({ href }) => {
-    if (pathname === href) return true;
-    if (href === '/admin' || href === '/dashboard') return false;
+    if (href === '/admin' || href === '/dashboard' || href === '/settings') return false;
     return pathname.startsWith(`${href}/`);
   })?.href;
 }

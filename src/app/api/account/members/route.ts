@@ -16,6 +16,11 @@ import { NextResponse } from "next/server";
 
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { canManageMembers, isAccountRole } from "@/lib/auth/roles";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import {
+  filterVisibleAccountMemberRows,
+  resolveAccountMemberVisibility,
+} from "@/lib/account/member-visibility";
 import type { AccountMember } from "@/types";
 import { getT } from "@/lib/i18n/translate";
 
@@ -50,9 +55,26 @@ export async function GET() {
       );
     }
 
+    const rawRows = (data ?? []) as ProfileRow[];
+    let visibleRows = rawRows;
+    if (rawRows.length > 0) {
+      try {
+        const adminDb = getSupabaseAdmin();
+        const visibility = await resolveAccountMemberVisibility(
+          adminDb,
+          ctx.accountId,
+          rawRows.map((r) => r.user_id),
+          ctx.userId,
+        );
+        visibleRows = filterVisibleAccountMemberRows(rawRows, visibility);
+      } catch (visErr) {
+        console.warn("[GET /api/account/members] visibility filter skipped:", visErr);
+      }
+    }
+
     const canSeeEmails = canManageMembers(ctx.role);
 
-    const members: AccountMember[] = (data as ProfileRow[]).flatMap((row) => {
+    const members: AccountMember[] = visibleRows.flatMap((row) => {
       // Defensive: the DB enum should never let an unknown role
       // through, but if a migration ever broadens the enum without
       // updating TS, skip the row rather than crash the page.

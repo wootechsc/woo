@@ -132,11 +132,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          # A imagem é agnóstica de ambiente: Supabase URL e Anon Key são
-          # lidos em runtime a partir da stack do Portainer (nunca entram
-          # no build nem precisam existir como secrets no GitHub).
+          # A imagem é agnóstica de ambiente: Supabase URL, Anon Key e
+          # NEXT_PUBLIC_SITE_URL são lidos em runtime a partir da stack do
+          # Portainer (nunca entram no build nem congelam o domínio).
           build-args: |
-            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL || 'https://woocrm.wootech.com.br' }}
             NEXT_PUBLIC_APP_LOCALE=${{ vars.NEXT_PUBLIC_APP_LOCALE || 'pt' }}
             NEXT_PUBLIC_BRAND_NAME=${{ vars.NEXT_PUBLIC_BRAND_NAME || 'Wootech CRM' }}
             NEXT_PUBLIC_BRAND_SHORT=${{ vars.NEXT_PUBLIC_BRAND_SHORT || 'Wootech' }}
@@ -252,7 +251,7 @@ jobs:
 
       - name: Verificar a aplicação no ar
         env:
-          APP_HEALTH_URL: ${{ vars.APP_HEALTH_URL || 'https://woocrm.wootech.com.br/api/health' }}
+          APP_HEALTH_URL: ${{ vars.APP_HEALTH_URL || 'https://woochat.wootech.com.br/api/health' }}
         run: |
           for attempt in 1 2 3 4 5 6; do
             if curl -fsS --max-time 20 "$APP_HEALTH_URL" >/dev/null; then

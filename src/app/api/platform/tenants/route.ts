@@ -6,6 +6,7 @@ import { assignPlanToAccount } from '@/lib/saas/subscriptions';
 import { applyNicheModules } from '@/lib/saas/modules';
 import { isSegmentId } from '@/lib/segments';
 import { seedSegmentResources } from '@/lib/segments/seeding';
+import { filterVisibleAccountMemberRows } from '@/lib/account/member-visibility';
 import type { SubscriptionStatus } from '@/lib/saas/types';
 
 export const runtime = 'nodejs';
@@ -121,9 +122,41 @@ export async function GET() {
       resellers?: { name?: string | null } | Array<{ name?: string | null }> | null;
     };
 
+    const megaAdminUserIds = new Set<string>();
+    const resellerSuperAdminsByReseller = new Map<string, Set<string>>();
+    try {
+      const [platformMembersRes, resellerMembersRes] = await Promise.all([
+        admin.from('platform_members').select('user_id, role').eq('role', 'mega_admin'),
+        admin.from('reseller_members').select('reseller_id, user_id, role').eq('role', 'super_admin'),
+      ]);
+      for (const pm of (platformMembersRes?.data ?? []) as Array<{ user_id?: string | null }>) {
+        if (pm.user_id) megaAdminUserIds.add(pm.user_id);
+      }
+      for (const rm of (resellerMembersRes?.data ?? []) as Array<{
+        reseller_id?: string | null;
+        user_id?: string | null;
+      }>) {
+        if (!rm.reseller_id || !rm.user_id) continue;
+        const set = resellerSuperAdminsByReseller.get(rm.reseller_id) ?? new Set<string>();
+        set.add(rm.user_id);
+        resellerSuperAdminsByReseller.set(rm.reseller_id, set);
+      }
+    } catch {
+      // Best-effort filter; tolerate environments/mocks without these tables.
+    }
+
     const tenants = ((accountsRes.data ?? []) as unknown as RawAccount[]).map((a) => {
       const rObj = Array.isArray(a.resellers) ? a.resellers[0] : a.resellers;
-      const members = profilesByAccount.get(a.id) ?? [];
+      const rawMembers = profilesByAccount.get(a.id) ?? [];
+      const resellerSuperAdminIds =
+        a.reseller_id ? resellerSuperAdminsByReseller.get(a.reseller_id) ?? new Set<string>() : new Set<string>();
+      const members = filterVisibleAccountMemberRows(rawMembers, {
+        accountOwnerUserId: a.owner_user_id ?? null,
+        accountResellerId: a.reseller_id ?? null,
+        megaAdminUserIds,
+        resellerSuperAdminUserIds: resellerSuperAdminIds,
+        callerIsMegaAdmin: true,
+      });
       const ownerProfile =
         members.find((m) => a.owner_user_id && m.user_id === a.owner_user_id) ??
         members.find((m) => m.account_role === 'owner') ??

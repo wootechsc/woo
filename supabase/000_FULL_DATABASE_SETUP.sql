@@ -1,7 +1,7 @@
 -- ============================================================
 -- WOODESK COMERCIAL (WOOTECH) — SETUP COMPLETO DE BANCO DE DADOS
--- Gerado a partir das migrações 001 a 050
--- Pode ser executado diretamente no SQL Editor do Supabase
+-- Gerado a partir das migrações 001 a 069+
+-- Pode ser colado e executado diretamente no SQL Editor do Supabase
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -9457,10 +9457,11 @@ UPDATE accounts
 SET onboarding_completed_at = COALESCE(created_at, NOW())
 WHERE onboarding_completed_at IS NULL;
 
--- 3. Add the task menu module and expand vertical_records
+-- 3. Add missing menu module codes (`tasks`, `calls`) and expand vertical_records
 INSERT INTO modules (code, name, description, category, is_active, is_core, sort_order)
 VALUES
-  ('tasks', 'Tarefas e Follow-up', 'Lembretes e tarefas operacionais vinculadas a contatos e negócios.', 'core', TRUE, FALSE, 25)
+  ('tasks', 'Tarefas e Follow-up', 'Lembretes e tarefas operacionais vinculadas a contatos e negócios.', 'core', TRUE, FALSE, 25),
+  ('calls', 'Chamadas e Voz', 'Atendimento por voz e softphone integrado.', 'channels', TRUE, FALSE, 145)
 ON CONFLICT (code) DO UPDATE SET
   name = EXCLUDED.name,
   description = EXCLUDED.description,
@@ -9475,10 +9476,11 @@ SELECT
   m.id,
   CASE
     WHEN m.code = 'tasks' THEN TRUE
+    WHEN m.code = 'calls' THEN (p.code <> 'starter')
     ELSE TRUE
   END
 FROM plans p
-JOIN modules m ON m.code IN ('tasks')
+JOIN modules m ON m.code IN ('tasks', 'calls')
 ON CONFLICT (plan_id, module_id) DO NOTHING;
 
 ALTER TABLE vertical_records
@@ -9565,7 +9567,7 @@ BEGIN
     WHEN 'automotivo' THEN ARRAY['crm','inbox','tasks','automations','broadcasts','automotive','whatsapp_meta','whatsapp_qr']
     WHEN 'barbearia' THEN ARRAY['crm','inbox','ai_agents','automations','broadcasts','barbershop','whatsapp_meta','whatsapp_qr']
     WHEN 'home_care' THEN ARRAY['crm','inbox','tasks','ai_agents','automations','whatsapp_meta','whatsapp_qr']
-    WHEN 'vendas_b2b' THEN ARRAY['crm','inbox','tasks','prospecting','cadences','radar_cnpj','ai_agents','automations','flows','whatsapp_meta','whatsapp_qr']
+    WHEN 'vendas_b2b' THEN ARRAY['crm','inbox','tasks','prospecting','cadences','radar_cnpj','calls','ai_agents','automations','flows','whatsapp_meta','whatsapp_qr']
     WHEN 'servicos' THEN ARRAY['crm','inbox','tasks','ai_agents','automations','broadcasts','whatsapp_meta','whatsapp_qr']
     WHEN 'infoprodutos' THEN ARRAY['crm','inbox','flows','broadcasts','automations','ai_agents','whatsapp_meta','whatsapp_qr']
     WHEN 'comercio_local' THEN ARRAY['crm','inbox','ai_agents','automations','broadcasts','whatsapp_meta','whatsapp_qr']
@@ -10038,13 +10040,14 @@ SET enabled = TRUE,
     updated_at = NOW()
 FROM modules m
 WHERE pm.module_id = m.id
-  AND FALSE;
+  AND m.code = 'calls';
 
 -- Preserva uma escolha manual explícita do administrador.
 UPDATE account_modules
 SET enabled = TRUE,
     updated_at = NOW()
-WHERE FALSE;
+WHERE module_code = 'calls'
+  AND source = 'preset';
 
 -- Novas contas de qualquer segmento já recebem chamadas no preset.
 CREATE OR REPLACE FUNCTION public.apply_niche_module_preset(
@@ -10077,7 +10080,7 @@ BEGIN
 
   -- Chamadas ficam disponíveis em todos os segmentos; os demais módulos
   -- continuam seguindo o posicionamento específico de cada nicho.
-  v_enabled_codes := ARRAY['crm', 'inbox', 'tasks'];
+  v_enabled_codes := ARRAY['crm', 'inbox', 'tasks', 'calls'];
 
   CASE v_segment
     WHEN 'imobiliarias' THEN v_enabled_codes := v_enabled_codes || ARRAY['ai_agents','automations','broadcasts','real_estate','whatsapp_meta','whatsapp_qr'];
@@ -10320,6 +10323,118 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.settle_billing_checkout(uuid,text,text,integer,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.settle_billing_checkout(uuid,text,text,integer,text) TO service_role;
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 123_remove_wacalls.sql
+-- ------------------------------------------------------------
+-- 123_remove_wacalls
+-- Remove o módulo legado de chamadas/Wacalls da superfície comercial.
+-- Migrações históricas não são reescritas; esta limpeza é idempotente.
+
+UPDATE public.account_modules
+SET enabled = FALSE,
+    updated_at = NOW()
+WHERE module_code = 'calls';
+
+UPDATE public.plan_modules pm
+SET enabled = FALSE,
+    updated_at = NOW()
+FROM public.modules m
+WHERE pm.module_id = m.id
+  AND m.code = 'calls';
+
+UPDATE public.modules
+SET is_active = FALSE,
+    updated_at = NOW()
+WHERE code = 'calls';
+
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 124_woomaps_core.sql
+-- ------------------------------------------------------------
+-- WooMaps core: projects, pages, campaigns and idempotent public lead capture.
+-- Additive and safe to re-run. Publishing integrations are intentionally deferred.
+CREATE TABLE IF NOT EXISTS public.woomaps_projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  product text NOT NULL DEFAULT 'woopages' CHECK (product IN ('woopages','woosites')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+  slug text NOT NULL,
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(account_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS public.woomaps_pages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id uuid NOT NULL REFERENCES public.woomaps_projects(id) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  slug text NOT NULL,
+  description text,
+  content jsonb NOT NULL DEFAULT '{}'::jsonb,
+  seo_title text,
+  seo_description text,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','review','approved','published','archived')),
+  published_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(account_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS public.woomaps_campaigns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  source text,
+  medium text,
+  campaign text,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','paused','finished')),
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.woomaps_capture_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  page_id uuid REFERENCES public.woomaps_pages(id) ON DELETE SET NULL,
+  campaign_id uuid REFERENCES public.woomaps_campaigns(id) ON DELETE SET NULL,
+  contact_id uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  deal_id uuid REFERENCES public.deals(id) ON DELETE SET NULL,
+  event_type text NOT NULL CHECK (event_type IN ('page_view','whatsapp_click','form_submit')),
+  idempotency_key text NOT NULL,
+  name text,
+  phone text,
+  email text,
+  message text,
+  utm jsonb NOT NULL DEFAULT '{}'::jsonb,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(account_id, idempotency_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_woomaps_projects_account ON public.woomaps_projects(account_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_woomaps_pages_public ON public.woomaps_pages(slug, status);
+CREATE INDEX IF NOT EXISTS idx_woomaps_capture_account ON public.woomaps_capture_events(account_id, created_at DESC);
+
+ALTER TABLE public.woomaps_projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.woomaps_pages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.woomaps_campaigns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.woomaps_capture_events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS woomaps_projects_account ON public.woomaps_projects;
+CREATE POLICY woomaps_projects_account ON public.woomaps_projects FOR ALL USING (public.is_account_member(account_id, 'viewer')) WITH CHECK (public.is_account_member(account_id, 'agent'));
+DROP POLICY IF EXISTS woomaps_pages_account ON public.woomaps_pages;
+CREATE POLICY woomaps_pages_account ON public.woomaps_pages FOR ALL USING (public.is_account_member(account_id, 'viewer')) WITH CHECK (public.is_account_member(account_id, 'agent'));
+DROP POLICY IF EXISTS woomaps_campaigns_account ON public.woomaps_campaigns;
+CREATE POLICY woomaps_campaigns_account ON public.woomaps_campaigns FOR ALL USING (public.is_account_member(account_id, 'viewer')) WITH CHECK (public.is_account_member(account_id, 'agent'));
+DROP POLICY IF EXISTS woomaps_capture_account ON public.woomaps_capture_events;
+CREATE POLICY woomaps_capture_account ON public.woomaps_capture_events FOR SELECT USING (public.is_account_member(account_id, 'viewer'));
 
 
 -- ------------------------------------------------------------

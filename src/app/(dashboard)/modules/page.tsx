@@ -43,7 +43,7 @@ export default function ModulesPage() {
           </p>
         </div>
         {canEditSettings ? (
-          <Link href="/settings?tab=segment">
+          <Link href="/settings/segment">
             <Button variant="outline" size="sm" className="gap-2">
               <Settings className="size-4" />
               Gerenciar módulos
@@ -65,7 +65,7 @@ export default function ModulesPage() {
               Os módulos especializados por nicho (como ImobIA, ClínicaIA, AdvogadoIA, AutoIA ou BarbeariaIA) estão ocultos para manter seu menu enxuto.
             </p>
             {canEditSettings ? (
-              <Link href="/settings?tab=segment" className="mt-4">
+              <Link href="/settings/segment" className="mt-4">
                 <Button size="sm">Ativar módulo em Configurações</Button>
               </Link>
             ) : null}

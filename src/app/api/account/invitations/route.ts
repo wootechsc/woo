@@ -100,7 +100,10 @@ function isHostAllowed(
 }
 
 function getBaseUrl(request: Request): string {
-  const explicit = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  // Dynamic env lookup prevents Next.js from inlining NEXT_PUBLIC_SITE_URL
+  // at build time, ensuring the container reads the stack's runtime value.
+  const env = process.env;
+  const explicit = (env.NEXT_PUBLIC_SITE_URL || env.SITE_URL)?.trim();
   if (explicit) return explicit.replace(/\/+$/, "");
 
   const allowList = parseAllowedHosts();

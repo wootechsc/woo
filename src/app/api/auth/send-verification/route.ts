@@ -99,7 +99,8 @@ export async function POST(request: Request) {
     }
 
     // Build the verification URL
-    const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_SITE_URL || "https://woocrm.wootech.com.br";
+    const env = process.env;
+    const origin = (request.headers.get("origin") || env.NEXT_PUBLIC_SITE_URL || env.SITE_URL || "https://woochat.wootech.com.br").replace(/\/+$/, "");
     const verifyUrl = `${origin}/verify-email?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
 
     // Send the email

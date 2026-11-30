@@ -1,5 +1,12 @@
-import { redirect } from 'next/navigation';
+'use client';
 
-export default function IntegrationsSettingsRedirectPage() {
-  redirect('/settings?tab=integrations');
+import { IntegrationsTab } from '@/components/settings/integrations-tab';
+import { StandaloneSettingsSection } from '@/components/settings/standalone-settings-section';
+
+export default function IntegrationsPage() {
+  return (
+    <StandaloneSettingsSection section="integrations">
+      <IntegrationsTab />
+    </StandaloneSettingsSection>
+  );
 }

@@ -40,6 +40,11 @@ const pageTitles: Record<string, string> = {
   '/automations': 'automations',
   '/flows': 'flows',
   '/agents': 'aiAgents',
+  '/settings/integrations': 'integrations',
+  '/settings/segment': 'customizeModules',
+  '/settings/members': 'members',
+  '/settings/routing': 'routing',
+  '/settings/quick-replies': 'quickReplies',
   '/settings': 'settings',
 };
 
@@ -70,6 +75,11 @@ function getHeaderTitle(t: ReturnType<typeof useTranslations>, titleKey: string)
     broadcasts: 'Campanhas',
     channels: 'Canais',
     automations: 'Automações',
+    integrations: 'Integrações',
+    customizeModules: 'Personalizar módulos',
+    members: 'Membros da equipe',
+    routing: 'Roteamento e SLA',
+    quickReplies: 'Respostas rápidas',
     settings: 'Configurações',
   };
   return FALLBACKS[titleKey] || (titleKey === 'dashboard' ? 'Painel' : titleKey);

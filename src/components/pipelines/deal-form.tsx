@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { fetchAccountMembers } from "@/lib/account/members";
 import { CURRENCIES } from "@/lib/currency";
 import type {
   Contact,
@@ -144,13 +145,20 @@ export function DealForm({
     if (!open) return;
     let cancelled = false;
     (async () => {
-      const [c, p] = await Promise.all([
+      const [c, p, visibleMembers] = await Promise.all([
         supabase.from("contacts").select("*").order("name"),
         supabase.from("profiles").select("*").order("full_name"),
+        fetchAccountMembers(),
       ]);
       if (cancelled) return;
       setContacts((c.data ?? []) as Contact[]);
-      setProfiles((p.data ?? []) as Profile[]);
+      const rawProfiles = (p.data ?? []) as Profile[];
+      if (visibleMembers.length > 0) {
+        const allowedIds = new Set(visibleMembers.map((m) => m.user_id));
+        setProfiles(rawProfiles.filter((prof) => allowedIds.has(prof.user_id)));
+      } else {
+        setProfiles(rawProfiles);
+      }
     })();
     return () => {
       cancelled = true;

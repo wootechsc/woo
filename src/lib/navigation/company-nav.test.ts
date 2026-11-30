@@ -41,17 +41,17 @@ describe('company sidebar navigation', () => {
     for (const role of ['agent', 'viewer'] as const) {
       const hrefs = navigationFor(role, modules).map(({ href }) => href);
       expect(hrefs).toEqual([
-        '/inbox', '/notifications', '/settings?tab=quick-replies',
+        '/inbox', '/notifications', '/settings/quick-replies',
         '/contacts', '/agenda', '/woomaps',
       ]);
     }
 
     const coordinatorHrefs = navigationFor('coordinator', modules).map(({ href }) => href);
-    expect(coordinatorHrefs).toContain('/settings?tab=segment');
+    expect(coordinatorHrefs).toContain('/settings/segment');
     expect(coordinatorHrefs).not.toContain('/admin');
-    for (const tab of ['integrations', 'members', 'routing']) {
-      expect(coordinatorHrefs).not.toContain(`/settings?tab=${tab}`);
-      expect(navigationFor('admin').map(({ href }) => href)).toContain(`/settings?tab=${tab}`);
+    for (const section of ['integrations', 'members', 'routing']) {
+      expect(coordinatorHrefs).not.toContain(`/settings/${section}`);
+      expect(navigationFor('admin').map(({ href }) => href)).toContain(`/settings/${section}`);
     }
   });
 
@@ -72,15 +72,17 @@ describe('company sidebar navigation', () => {
       .toEqual(['/modules']);
   });
 
-  it('selects the visible settings shortcut and falls back to general settings for other tabs', () => {
+  it('selects standalone settings routes directly and keeps general settings active on /settings', () => {
     const items = navigationFor('admin');
-    for (const tab of ['quick-replies', 'integrations', 'members', 'routing', 'segment']) {
-      expect(getActiveCompanyNavHref('/settings', tab, items)).toBe(`/settings?tab=${tab}`);
+    for (const section of ['quick-replies', 'integrations', 'members', 'routing', 'segment']) {
+      expect(getActiveCompanyNavHref(`/settings/${section}`, null, items)).toBe(`/settings/${section}`);
     }
-    for (const tab of [null, 'overview', 'profile', 'unknown']) {
+    for (const tab of [null, 'overview', 'profile', 'integrations', 'unknown']) {
       expect(getActiveCompanyNavHref('/settings', tab, items)).toBe('/settings');
     }
+    expect(getActiveCompanyNavHref('/settings/other', null, items)).toBeUndefined();
     expect(getActiveCompanyNavHref('/settings', 'members', navigationFor('agent'))).toBeUndefined();
+    expect(getActiveCompanyNavHref('/settings/quick-replies', null, navigationFor('agent'))).toBe('/settings/quick-replies');
   });
 
   it('matches nested pages on route boundaries and ignores settings tabs elsewhere', () => {

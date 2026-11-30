@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ModuleGate } from "@/components/layout/module-gate";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { fetchAccountMembers } from "@/lib/account/members";
 import type { Contact, Deal, Profile, Task } from "@/types";
 import {
   Calendar,
@@ -119,15 +120,22 @@ function TasksPageContent() {
     if (!accountId) return;
     let cancelled = false;
     (async () => {
-      const [c, d, p] = await Promise.all([
+      const [c, d, p, visibleMembers] = await Promise.all([
         supabase.from("contacts").select("id, name, phone, company").order("name").limit(200),
         supabase.from("deals").select("id, title, value, currency, status").eq("status", "open").order("created_at", { ascending: false }).limit(100),
         supabase.from("profiles").select("id, user_id, full_name, email").order("full_name"),
+        fetchAccountMembers(),
       ]);
       if (cancelled) return;
       setContacts((c.data ?? []) as Contact[]);
       setDeals((d.data ?? []) as Deal[]);
-      setProfiles((p.data ?? []) as Profile[]);
+      const rawProfiles = (p.data ?? []) as Profile[];
+      if (visibleMembers.length > 0) {
+        const allowedIds = new Set(visibleMembers.map((m) => m.user_id));
+        setProfiles(rawProfiles.filter((prof) => allowedIds.has(prof.user_id)));
+      } else {
+        setProfiles(rawProfiles);
+      }
     })();
     return () => {
       cancelled = true;

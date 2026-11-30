@@ -121,7 +121,7 @@ export function MapsTab({
               <HelpCircle className="h-3.5 w-3.5 mr-1.5 text-primary" />
               Entenda os Motores
             </Button>
-            <Link href="/settings?tab=integrations">
+            <Link href="/settings/integrations">
               <Button size="sm" className="text-xs h-9 bg-primary text-primary-foreground">
                 <Sliders className="h-3.5 w-3.5 mr-1.5" />
                 Gerenciar Chaves
@@ -140,7 +140,7 @@ export function MapsTab({
             </h2>
             <p className="text-xs text-muted-foreground">
               Localize empresas por nicho e cidade. Por padrão utiliza o motor instantâneo gratuito ou seus motores dedicados configurados na{' '}
-              <Link href="/settings?tab=integrations" className="text-primary underline">
+              <Link href="/settings/integrations" className="text-primary underline">
                 Central de Integrações
               </Link>
               .
@@ -516,7 +516,7 @@ export function MapsTab({
             <Button variant="ghost" size="sm" onClick={() => setShowOnboardingModal(false)} className="text-xs">
               Fechar
             </Button>
-            <Link href="/settings?tab=integrations">
+            <Link href="/settings/integrations">
               <Button size="sm" className="text-xs bg-primary text-primary-foreground">
                 Abrir Central de Integrações
                 <ArrowRight className="h-3.5 w-3.5 ml-1.5" />

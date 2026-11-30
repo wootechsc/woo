@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { fetchAccountMembers } from "@/lib/account/members";
 import { usePresence } from "@/hooks/use-presence";
 import { PresenceDot } from "@/components/presence/presence-dot";
 import { presenceLabel } from "@/lib/presence";
@@ -260,14 +261,20 @@ export function MessageThread({
           .order("full_name")
       : supabase.from("profiles").select("*").order("full_name");
 
-    profilesQuery
-      .then(({ data, error }) => {
+    Promise.all([profilesQuery, fetchAccountMembers()])
+      .then(([{ data, error }, visibleMembers]) => {
         if (cancelled) return;
         if (error) {
           console.error("Failed to fetch profiles:", error);
           return;
         }
-        setProfiles((data as Profile[]) ?? []);
+        const rawProfiles = (data as Profile[]) ?? [];
+        if (visibleMembers.length > 0) {
+          const allowedIds = new Set(visibleMembers.map((m) => m.user_id));
+          setProfiles(rawProfiles.filter((prof) => allowedIds.has(prof.user_id)));
+        } else {
+          setProfiles(rawProfiles);
+        }
       });
     return () => {
       cancelled = true;

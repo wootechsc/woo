@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { fetchAccountMembers } from '@/lib/account/members';
 import { createClient } from '@/lib/supabase/client';
 import {
   ShieldCheck,
@@ -57,7 +58,7 @@ export default function CompanyAdminPage() {
     try {
       const [
         { count: chCount },
-        { count: mCount },
+        visibleMembers,
         { count: dCount },
         { count: aCount },
       ] = await Promise.all([
@@ -65,10 +66,7 @@ export default function CompanyAdminPage() {
           .from('whatsapp_channels')
           .select('*', { count: 'exact', head: true })
           .eq('account_id', account.id),
-        supabase
-          .from('profiles')
-          .select('*', { count: 'exact', head: true })
-          .eq('account_id', account.id),
+        fetchAccountMembers(),
         supabase
           .from('deals')
           .select('*', { count: 'exact', head: true })
@@ -81,7 +79,7 @@ export default function CompanyAdminPage() {
 
       setStats({
         channelsCount: chCount ?? 0,
-        membersCount: mCount ?? 1,
+        membersCount: visibleMembers.length || 1,
         dealsCount: dCount ?? 0,
         automationsCount: aCount ?? 0,
       });

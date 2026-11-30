@@ -330,7 +330,7 @@ export default function ResellerPortalPage() {
         {activeSection === 'settings' && <div className="grid gap-8">
           <BrandingPanel canEdit={isSuperAdmin} />
           <InfraPanel canEdit={isSuperAdmin} />
-          <Card className="border-border bg-card"><CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="size-5 text-primary" />APIs e formas de pagamento</CardTitle><CardDescription>Conecte os provedores usados pela sua revenda e mantenha as credenciais isoladas por tenant.</CardDescription></CardHeader><CardContent><Link href="/settings?tab=integrations"><Button variant="outline">Abrir Central de Integrações</Button></Link></CardContent></Card>
+          <Card className="border-border bg-card"><CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="size-5 text-primary" />APIs e formas de pagamento</CardTitle><CardDescription>Conecte os provedores usados pela sua revenda e mantenha as credenciais isoladas por tenant.</CardDescription></CardHeader><CardContent><Link href="/settings/integrations"><Button variant="outline">Abrir Central de Integrações</Button></Link></CardContent></Card>
         </div>}
       </div>
     </div>
