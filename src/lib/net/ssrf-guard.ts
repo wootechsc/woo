@@ -15,13 +15,24 @@ export type AssertSafeHttpUrlResult =
   | { ok: true; url: URL }
   | { ok: false; code: SsrfErrorCode };
 
-const ALLOWED_PORTS = new Set([443, 80, 9000]);
+const ALLOWED_PORTS = new Set([443, 80, 8080, 9000]);
 
-const ALLOWED_PLAINTEXT_PORTS = new Set([80, 9000]);
+const ALLOWED_PLAINTEXT_PORTS = new Set([80, 8080, 9000]);
 
 const SAFE_FETCH_TIMEOUT_MS = 5000;
 
 const INTERNAL_HOST_SUFFIXES = ['.localhost', '.local', '.internal'];
+
+// Docker service names used by the optional first-party WooChat engines. These
+// names resolve to private container IPs by design, but are not user-controlled
+// network destinations like localhost or cloud metadata endpoints.
+const TRUSTED_INTERNAL_SERVICE_HOSTS = new Set([
+  'woocrm-scraper',
+  'woocrm-scraper-kit',
+  'woocrm-gmaps-scraper',
+  'woocrm-overpass',
+  'rastro',
+]);
 
 function resolvePort(url: URL): number {
   if (url.port) return Number(url.port);
@@ -69,6 +80,10 @@ export async function assertSafeHttpUrl(
 
   if (isInternalHostname(hostname)) {
     return { ok: false, code: 'PRIVATE_IP' };
+  }
+
+  if (TRUSTED_INTERNAL_SERVICE_HOSTS.has(hostname.toLowerCase())) {
+    return { ok: true, url };
   }
 
   let addresses: LookupAddress[];

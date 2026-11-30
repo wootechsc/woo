@@ -9,6 +9,7 @@ import {
   decryptIntegrationCredentials,
   sanitizeCredentials,
 } from './crypto';
+import { getEffectiveFreeLlmMasterKey } from '@/lib/ai/freellm-platform';
 
 export type IntegrationProviderType =
   | 'google_places'
@@ -420,8 +421,11 @@ export async function testIntegrationConnection(
         if (provider === 'freellm') {
           const baseUrl = String(config.baseUrl || 'https://free.wootech.com.br/v1').trim().replace(/\/+$/, '');
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (apiKey && apiKey !== '__PLATFORM_CREDITS__') {
-            headers['Authorization'] = `Bearer ${apiKey}`;
+          const effectiveApiKey = apiKey && apiKey !== '__PLATFORM_CREDITS__'
+            ? apiKey
+            : await getEffectiveFreeLlmMasterKey(getSupabaseAdmin()).catch(() => '');
+          if (effectiveApiKey) {
+            headers['Authorization'] = `Bearer ${effectiveApiKey}`;
           }
           try {
             const res = await safeFetch(`${baseUrl}/chat/completions`, {

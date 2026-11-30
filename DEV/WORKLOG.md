@@ -3233,3 +3233,13 @@ Formato: `[data] o quê · por quê · arquivos`.
   conversa.
 - Verificação: `npm run typecheck` aprovado; testes focados executados sem saída
   do runner nesta sessão, exigindo confirmação no ambiente de CI/homologação.
+# 2026-11-30 — Correção dos testes de integrações WooChat
+
+- O guard SSRF passou a aceitar a porta `8080` e os nomes explícitos dos
+  serviços Docker oficiais dos motores WooChat, mantendo o bloqueio para
+  destinos privados genéricos.
+- O teste do FreeLLM agora reaproveita a chave mestre configurada pela
+  plataforma quando a integração usa créditos FreeLLM, evitando falso `HTTP
+  401` na Central de Integrações.
+- Verificação: `npm run typecheck` passou e `git diff --check` passou. O lint
+  não executou porque o binário `eslint` não está disponível no `node_modules`.
