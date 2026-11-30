@@ -544,8 +544,8 @@ describe('POST /api/whatsapp/webhooks/waha', () => {
     );
 
     expect(res.status).toBe(200);
-    expect(state.contacts).toHaveLength(0);
-    expect(state.messages).toHaveLength(0);
+    expect(state.contacts[0]).toMatchObject({ name: 'Equipe de Vendas', phone: '120363405489123766@g.us' });
+    expect(state.messages[0]).toMatchObject({ content_text: '[Lucas]: Olá grupo!' });
     expect(state.afterCallbacks).toHaveLength(0);
   });
 
@@ -584,6 +584,6 @@ describe('POST /api/whatsapp/webhooks/waha', () => {
     );
 
     expect(res.status).toBe(200);
-    expect(state.messages).toHaveLength(0);
+    expect(state.messages[0]).toMatchObject({ sender_type: 'agent', content_text: 'Minha resposta pelo celular no grupo' });
   });
 });

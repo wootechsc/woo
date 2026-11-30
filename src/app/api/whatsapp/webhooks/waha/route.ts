@@ -345,11 +345,7 @@ export async function POST(request: NextRequest) {
       fromMe
     );
 
-    // Groups are deliberately ignored: they must never become CRM contacts.
-    if (isGroup) {
-      return NextResponse.json({ accepted: true, ignored: 'group' });
-    }
-    const phone = normalizeBrazilianWhatsappPhone(resolvedPhone);
+    const phone = isGroup ? resolvedPhone : normalizeBrazilianWhatsappPhone(resolvedPhone);
 
     if (!phone) {
       return NextResponse.json({ accepted: true, ignored: 'empty_phone' });
@@ -728,7 +724,7 @@ export async function POST(request: NextRequest) {
 
       // Trigger cadence stop-on-reply (best-effort, inbound only)
       if (!isOutboundFromPhone) {
-        await classifyConversationAndTagContact({
+        if (!isGroup) await classifyConversationAndTagContact({
           db: client,
           accountId: channel.account_id,
           contactId,
@@ -736,7 +732,7 @@ export async function POST(request: NextRequest) {
           userId: ownerUserId,
         }).catch((error: unknown) => console.warn('[waha-webhook] contact classification failed:', error));
 
-        await handleIncomingLeadReply({
+        if (!isGroup) await handleIncomingLeadReply({
           accountId: channel.account_id,
           phone,
           replyContent: text || undefined,
