@@ -66,10 +66,10 @@ describe('Duplicate Agent Preset API', () => {
     };
 
     vi.mocked(requireRole).mockResolvedValue({
-      supabase: mockSupabase as never,
+      supabase: mockSupabase,
       accountId: 'acc-123',
       userId: 'user-123',
-    });
+    } as unknown as Awaited<ReturnType<typeof requireRole>>);
 
     const req = new Request('http://localhost/api/ai/presets/source-agent-1/duplicate', {
       method: 'POST',
@@ -84,10 +84,10 @@ describe('Duplicate Agent Preset API', () => {
     expect(data.preset).toBeDefined();
     expect(data.preset.name).toBe('Corretor ImobIA (Cópia)');
     expect(insertedPayload).not.toBeNull();
-    if (!insertedPayload) return;
-    expect(insertedPayload.whatsapp_channel_id).toBeNull();
-    expect(insertedPayload.whatsapp_channel_ids).toEqual([]);
-    expect(insertedPayload.flow_id).toBe('flow-triagem-1');
-    expect(insertedPayload.supported_channels).toEqual(['whatsapp', 'webchat']);
+    const payload = insertedPayload as Record<string, unknown>;
+    expect(payload.whatsapp_channel_id).toBeNull();
+    expect(payload.whatsapp_channel_ids).toEqual([]);
+    expect(payload.flow_id).toBe('flow-triagem-1');
+    expect(payload.supported_channels).toEqual(['whatsapp', 'webchat']);
   });
 });

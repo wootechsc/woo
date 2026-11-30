@@ -15,6 +15,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
 export async function POST(request: Request) {
   try {
     const { supabase, accountId } = await requireRole('admin');
@@ -50,8 +54,9 @@ export async function POST(request: Request) {
     const customBookingUrl = typeof body?.bookingUrl === 'string' ? body.bookingUrl.trim() : null;
     const voiceEnabled = Boolean(body?.voice_enabled);
     const voiceProfileId = typeof body?.voice_profile_id === 'string' ? body.voice_profile_id.trim() : null;
-    const voiceReplyMode = ['text', 'voice', 'text_and_voice'].includes(body?.voice_reply_mode)
-      ? body.voice_reply_mode
+    const voiceReplyModeRaw = asString(body.voice_reply_mode);
+    const voiceReplyMode = ['text', 'voice', 'text_and_voice'].includes(voiceReplyModeRaw)
+      ? voiceReplyModeRaw
       : (voiceEnabled ? 'voice' : 'text');
     const voiceSpeed = typeof body?.voice_speed === 'number' ? body.voice_speed : null;
 
@@ -110,16 +115,16 @@ export async function POST(request: Request) {
       }
     } else if (customAgent) {
       targetAgent = {
-        name: customName || customAgent.agent_name || customAgent.name || 'Agente de IA',
-        niche: customAgent.niche || 'Personalizado',
-        category: customAgent.category || 'custom',
-        avatarEmoji: customAgent.avatar_emoji || '🤖',
-        description: customAgent.description || customAgent.company_pitch?.slice(0, 150) || '',
-        systemPrompt: customAgent.system_prompt || customAgent.systemPrompt,
-        companyPitch: customPitch || customAgent.company_pitch || customAgent.companyPitch || '',
-        objectionPlaybook: customAgent.objection_playbook || customAgent.objectionPlaybook || [],
-        bookingUrl: customBookingUrl || customAgent.booking_url || '',
-        sampleMessages: customAgent.suggested_questions || customAgent.sample_messages || [],
+        name: customName || asString(customAgent.agent_name || customAgent.name, 'Agente de IA'),
+        niche: asString(customAgent.niche, 'Personalizado'),
+        category: asString(customAgent.category, 'custom'),
+        avatarEmoji: asString(customAgent.avatar_emoji, '🤖'),
+        description: asString(customAgent.description || customAgent.company_pitch).slice(0, 150),
+        systemPrompt: asString(customAgent.system_prompt || customAgent.systemPrompt),
+        companyPitch: customPitch || asString(customAgent.company_pitch || customAgent.companyPitch),
+        objectionPlaybook: (customAgent.objection_playbook || customAgent.objectionPlaybook || []) as Array<{ objection: string; response: string }>,
+        bookingUrl: customBookingUrl || asString(customAgent.booking_url),
+        sampleMessages: (customAgent.suggested_questions || customAgent.sample_messages || []) as string[],
       };
     }
 
