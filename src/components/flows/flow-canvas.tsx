@@ -10,7 +10,6 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  applyNodeChanges,
   Background,
   BackgroundVariant,
   Controls,
@@ -20,11 +19,11 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useNodesState,
   useReactFlow,
   type Connection,
   type Node as RfNode,
   type Edge as RfEdge,
-  type NodeChange,
   type NodeProps,
   type OnNodeDrag,
 } from '@xyflow/react';
@@ -591,11 +590,12 @@ function FlowCanvasInner() {
     return nodes;
   }, [builderNodes, entryNodeId, flashKey, autoLayoutPositions, showHeatmap, flow]);
 
-  const [rfNodes, setRfNodes] = useState<RfNode<NodeData>[]>(derivedRfNodes);
+  const [rfNodes, setRfNodes, handleNodesChange] =
+    useNodesState<RfNode<NodeData>>(derivedRfNodes);
 
   useEffect(() => {
     setRfNodes(derivedRfNodes);
-  }, [derivedRfNodes]);
+  }, [derivedRfNodes, setRfNodes]);
 
   const rfEdges = useMemo(() => {
     const canvasEdges = deriveCanvasEdges(builderNodes);
@@ -617,13 +617,6 @@ function FlowCanvasInner() {
 
     return rfEdges;
   }, [builderNodes]);
-
-  const handleNodesChange = useCallback(
-    (changes: NodeChange<RfNode<NodeData>>[]) => {
-      setRfNodes((nodes) => applyNodeChanges(changes, nodes));
-    },
-    []
-  );
 
   const handleNodeDragStop = useCallback<OnNodeDrag<RfNode<NodeData>>>(
     (_event, node) => {
