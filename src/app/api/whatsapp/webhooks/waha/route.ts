@@ -346,7 +346,9 @@ export async function POST(request: NextRequest) {
     );
 
     // Groups are deliberately ignored: they must never become CRM contacts.
-    if (isGroup) continue;
+    if (isGroup) {
+      return NextResponse.json({ accepted: true, ignored: 'group' });
+    }
     const phone = normalizeBrazilianWhatsappPhone(resolvedPhone);
 
     if (!phone) {
@@ -728,7 +730,7 @@ export async function POST(request: NextRequest) {
           contactId,
           conversationId,
           userId: ownerUserId,
-        }).catch((error) => console.warn('[waha-webhook] contact classification failed:', error));
+        }).catch((error: unknown) => console.warn('[waha-webhook] contact classification failed:', error));
 
         await handleIncomingLeadReply({
           accountId: channel.account_id,
