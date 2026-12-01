@@ -32,4 +32,14 @@ describe("next.config Cache-Control", () => {
       expect(await cacheControlFor(pathname)).toBeUndefined();
     },
   );
+
+  it("allows MinIO storage origin in CSP connect-src and media-src", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const csp = rules
+      .flatMap((rule) => rule.headers)
+      .find((header) => header.key.toLowerCase() === "content-security-policy")
+      ?.value;
+    expect(csp).toContain("connect-src 'self' https://*.supabase.co wss://*.supabase.co https://storage.wootech.com.br");
+    expect(csp).toContain("media-src 'self' blob: https://*.supabase.co https://storage.wootech.com.br");
+  });
 });

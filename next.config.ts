@@ -19,6 +19,27 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  *     deny them. A supply-chain compromise or a forgotten plugin
  *     can't silently opt back in.
  */
+const STORAGE_ORIGINS = Array.from(
+  new Set(
+    [
+      "https://storage.wootech.com.br",
+      process.env.MINIO_ENDPOINT,
+      process.env.MINIO_PUBLIC_BASE_URL,
+    ]
+      .map((raw) => {
+        if (!raw) return null;
+        try {
+          return new URL(raw).origin;
+        } catch {
+          return null;
+        }
+      })
+      .filter((origin): origin is string => Boolean(origin))
+  )
+);
+
+const STORAGE_ORIGINS_CSP = STORAGE_ORIGINS.join(" ");
+
 const SECURITY_HEADERS = [
   {
     key: "Strict-Transport-Security",
@@ -48,13 +69,14 @@ const SECURITY_HEADERS = [
       // https URLs paste-able from the UI), OG images, data URLs for
       // tiny inline assets.
       "img-src 'self' data: blob: https:",
-      // Outbound media previews (blob: from MediaRecorder + file picker)
-      // and Supabase public-bucket audio/video the inbox renders.
-      "media-src 'self' blob: https://*.supabase.co",
+      // Outbound media previews (blob: from MediaRecorder + file picker),
+      // Supabase public-bucket audio/video, and MinIO S3 storage media.
+      `media-src 'self' blob: https://*.supabase.co ${STORAGE_ORIGINS_CSP}`,
       "font-src 'self' data:",
-      // Supabase REST + realtime (WSS). All Meta API calls happen
-      // server-side, so graph.facebook.com does not belong here.
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      // Supabase REST + realtime (WSS) and MinIO S3 presigned uploads.
+      // All Meta API calls happen server-side, so graph.facebook.com does
+      // not belong here.
+      `connect-src 'self' https://*.supabase.co wss://*.supabase.co ${STORAGE_ORIGINS_CSP}`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
