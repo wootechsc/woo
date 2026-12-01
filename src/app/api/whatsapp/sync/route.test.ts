@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
     },
   ],
   contacts: [] as Array<Record<string, unknown>>,
+  writeMessage: vi.fn(async (_row: unknown, _options: unknown) => ({ error: null })),
   conversations: [] as Array<Record<string, unknown>>,
 }));
 
@@ -51,6 +52,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/whatsapp/providers/waha-provider', () => ({
   chatId: (id: string) => id,
   wahaSessions: {
+    getChatMessages: vi.fn(async () => [{ id: 'history-1', body: 'Histórico da sessão', timestamp: 1727745026 }]),
     getChats: vi.fn(async () => [
       { id: '554899991111@c.us', name: 'Cliente Direto', picture: null },
       { id: '120363405489123766@g.us', name: 'Grupo VIP', isGroup: true, picture: 'https://cdn.example.com/pic.jpg' },
@@ -82,6 +84,7 @@ vi.mock('@supabase/supabase-js', () => ({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const builder: any = {
         select: () => builder,
+        upsert: table === 'messages' ? state.writeMessage : undefined,
         eq: (col: string, val: unknown) => {
           filters[col] = val;
           return builder;
@@ -173,6 +176,9 @@ describe('POST /api/whatsapp/sync', () => {
     expect(body.success).toBe(true);
     expect(body.synced).toBe(2);
     expect(body.instances).toBe(2);
+    expect(state.writeMessage).toHaveBeenCalledWith(expect.objectContaining({
+      message_id: 'history-1', content_text: 'Histórico da sessão',
+    }), { onConflict: 'conversation_id,message_id', ignoreDuplicates: true });
 
     expect(state.contacts.some((c) => String(c.phone).includes('@g.us'))).toBe(false);
 

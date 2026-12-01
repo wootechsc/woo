@@ -594,8 +594,8 @@ export const wahaSessions = {
         };
       }>
     >(
-      `/api/${session(name)}/chats/${encodeURIComponent(targetChatId)}/messages?limit=${limit}`
-    ).catch(() => []),
+      `/api/${session(name)}/chats/${encodeURIComponent(targetChatId)}/messages?limit=${limit}&downloadMedia=false`
+    ),
   getGroups: (name: string) =>
     request<
       Array<{

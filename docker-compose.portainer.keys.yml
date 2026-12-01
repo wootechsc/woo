@@ -57,7 +57,7 @@ services:
       - WAHA_BASE_URL=http://woocrm-waha:3000
       - WAHA_API_KEY=d6863907a1bbe43702c0794c9c26af0e0bf7ba1bb204c605
       - WAHA_WEBHOOK_SECRET=9c618357c75ea72f22b5c0d627f5a948df69d87d130d2515
-      - WAHA_WEBHOOK_URL=http://woocrm-app:3000/api/whatsapp/webhooks/waha
+      - WAHA_WEBHOOK_URL=https://woochat.wootech.com.br/api/whatsapp/webhooks/waha
       - WAHA_ALLOW_QUERY_SECRET=true
 
       # Armazenamento MinIO S3 Dedicado (WooChat)
@@ -134,7 +134,7 @@ services:
       - WAHA_API_KEY_EXCLUDE_PATH=ping,health
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=a959a1c35e37eea779f020913ddcd66b
-      - WHATSAPP_HOOK_URL=http://woocrm-app:3000/api/whatsapp/webhooks/waha
+      - WHATSAPP_HOOK_URL=https://woochat.wootech.com.br/api/whatsapp/webhooks/waha
       - WHATSAPP_HOOK_CUSTOM_HEADERS=X-Waha-Webhook-Secret:9c618357c75ea72f22b5c0d627f5a948df69d87d130d2515
       - WHATSAPP_HOOK_EVENTS=session.status,message,message.any,group.v2.update
       - WAHA_SESSION_CONFIG_IGNORE_GROUPS=false

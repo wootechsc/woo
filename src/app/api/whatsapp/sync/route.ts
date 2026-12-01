@@ -486,18 +486,22 @@ export async function POST(_request: NextRequest) {
 
           // Persist the latest overview message into `messages` if available so
           // synced conversations immediately show history instead of appearing empty.
-          if (conversationId && lastMessageText && lastMsg?.id) {
-            await db
+          if (!conversationId) throw new Error('Falha ao localizar ou criar a conversa.');
+          const history = await wahaSessions.getChatMessages(sessionName, item.id);
+          const recent = history.length ? history : lastMsg ? [lastMsg] : [];
+          for (const entry of recent.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))) {
+            if (!entry.id || (!entry.body && !entry.hasMedia)) continue;
+            const { error } = await db
               .from('messages')
               .upsert(
                 {
                   conversation_id: conversationId,
-                  sender_type: lastMsg.fromMe ? 'agent' : 'customer',
-                  content_type: lastMsg.hasMedia ? 'document' : 'text',
-                  content_text: lastMessageText,
-                  message_id: String(lastMsg.id),
+                  sender_type: entry.fromMe ? 'agent' : 'customer',
+                  content_type: entry.hasMedia ? 'document' : 'text',
+                  content_text: entry.body || '[Mídia]',
+                  message_id: entry.id,
                   status: 'delivered',
-                  created_at: lastMessageAt,
+                  created_at: toIsoTimestamp(entry.timestamp) || lastMessageAt,
                   metadata: {
                     waha_session: sessionName,
                     channel_id: channel.id,
@@ -507,8 +511,8 @@ export async function POST(_request: NextRequest) {
                   },
                 },
                 { onConflict: 'conversation_id,message_id', ignoreDuplicates: true }
-              )
-              .then(() => null, () => null);
+              );
+            if (error) throw new Error(`Falha ao gravar o histórico (${error.code}).`);
           }
 
           syncedCount++;
