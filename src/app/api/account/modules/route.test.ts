@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForbiddenError } from '@/lib/auth/account';
-import { ModuleToggleError } from '@/lib/saas/modules';
 
 const mocks = vi.hoisted(() => ({
   getCurrentAccount: vi.fn(),
@@ -141,50 +140,28 @@ describe('/api/account/modules', () => {
     expect(res.status).toBe(403);
   });
 
-  it('PATCH toggles a single module and maps ModuleToggleError', async () => {
-    mocks.setAccountModuleEnabled.mockRejectedValueOnce(
-      new ModuleToggleError('Módulos essenciais não podem ser desativados.', 400)
-    );
-
-    const failReq = new Request('http://localhost/api/account/modules', {
+  it('PATCH rejects tenant attempts to toggle modules with 403', async () => {
+    const singleReq = new Request('http://localhost/api/account/modules', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ moduleCode: 'crm', enabled: false }),
     });
-    const failRes = await PATCH(failReq);
-    expect(failRes.status).toBe(400);
+    const singleRes = await PATCH(singleReq);
+    expect(singleRes.status).toBe(403);
 
-    mocks.setAccountModuleEnabled.mockResolvedValueOnce([
-      {
-        code: 'crm',
-        name: 'CRM',
-        description: null,
-        category: 'core',
-        isCore: true,
-        entitledByPlan: true,
-        enabledByAccount: true,
-        effectiveEnabled: true,
-        source: 'core',
-      },
-    ]);
-
-    const okReq = new Request('http://localhost/api/account/modules', {
+    const batchReq = new Request('http://localhost/api/account/modules', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ moduleCode: 'real_estate', enabled: false }),
+      body: JSON.stringify({ enabledModules: ['crm', 'real_estate'] }),
     });
-    const okRes = await PATCH(okReq);
-    expect(okRes.status).toBe(200);
-    expect(mocks.setAccountModuleEnabled).toHaveBeenCalledWith(
-      expect.anything(),
-      'acc-1',
-      'real_estate',
-      false,
-      'manual'
-    );
+    const batchRes = await PATCH(batchReq);
+    expect(batchRes.status).toBe(403);
+
+    expect(mocks.setAccountModuleEnabled).not.toHaveBeenCalled();
+    expect(mocks.setAccountModulesBatch).not.toHaveBeenCalled();
   });
 
-  it('PATCH applies niche preset and seeds segment resources on segment change', async () => {
+  it('PATCH updates segment and seeds segment resources without mutating account modules', async () => {
     const req = new Request('http://localhost/api/account/modules', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -203,12 +180,7 @@ describe('/api/account/modules', () => {
         onboarding_completed_at: expect.any(String),
       })
     );
-    expect(mocks.applyNicheModules).toHaveBeenCalledWith(
-      expect.anything(),
-      'acc-1',
-      'vendas_b2b',
-      { preserveManual: false, source: 'preset' }
-    );
+    expect(mocks.applyNicheModules).not.toHaveBeenCalled();
     expect(mocks.seedSegmentResources).toHaveBeenCalled();
   });
 
