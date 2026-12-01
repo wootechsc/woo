@@ -503,6 +503,10 @@ export const wahaSessions = {
     request<{ lid?: string; pn?: string }>(
       `/api/${session(name)}/lids/${encodeURIComponent(lid)}`
     ),
+  getLids: (name: string, limit = 1000) =>
+    request<Array<{ lid?: string; pn?: string }>>(
+      `/api/${session(name)}/lids?limit=${limit}`
+    ).catch(() => []),
   checkExists: (name: string, phone: string) =>
     request<{ numberExists?: boolean; chatId?: string }>(
       `/api/contacts/check-exists?phone=${encodeURIComponent(phone)}&session=${session(name)}`
@@ -510,6 +514,28 @@ export const wahaSessions = {
   getProfilePicture: (name: string, contactId: string) =>
     request<{ profilePictureURL?: string }>(
       `/api/contacts/profile-picture?contactId=${encodeURIComponent(contactId)}&session=${session(name)}`
+    ).catch(() => null),
+  getContacts: (name: string) =>
+    request<
+      Array<{
+        id: string;
+        name?: string;
+        pushname?: string;
+        pushName?: string;
+        shortName?: string;
+        number?: string;
+      }>
+    >(`/api/contacts/all?session=${session(name)}`).catch(() => []),
+  getContact: (name: string, contactId: string) =>
+    request<{
+      id?: string;
+      name?: string;
+      pushname?: string;
+      pushName?: string;
+      shortName?: string;
+      number?: string;
+    }>(
+      `/api/contacts?contactId=${encodeURIComponent(contactId)}&session=${session(name)}`
     ).catch(() => null),
   getChats: (name: string) =>
     request<
@@ -520,8 +546,56 @@ export const wahaSessions = {
         isGroup?: boolean;
         unreadCount?: number;
         pushName?: string;
+        pushname?: string;
       }>
     >(`/api/${session(name)}/chats`),
+  getChatsOverview: (name: string, limit = 100) =>
+    request<
+      Array<{
+        id: string;
+        name?: string;
+        picture?: string;
+        lastMessage?: {
+          id?: string;
+          body?: string;
+          timestamp?: number;
+          fromMe?: boolean;
+          hasMedia?: boolean;
+          type?: string;
+          notifyName?: string;
+          pushName?: string;
+          _data?: {
+            pushName?: string;
+            notifyName?: string;
+            key?: {
+              remoteJid?: string;
+              remoteJidAlt?: string;
+              senderPn?: string;
+              recipientPn?: string;
+            };
+          };
+        };
+      }>
+    >(`/api/${session(name)}/chats/overview?limit=${limit}`).catch(() => []),
+  getChatMessages: (name: string, targetChatId: string, limit = 20) =>
+    request<
+      Array<{
+        id?: string;
+        body?: string;
+        timestamp?: number;
+        fromMe?: boolean;
+        hasMedia?: boolean;
+        type?: string;
+        notifyName?: string;
+        pushName?: string;
+        _data?: {
+          pushName?: string;
+          notifyName?: string;
+        };
+      }>
+    >(
+      `/api/${session(name)}/chats/${encodeURIComponent(targetChatId)}/messages?limit=${limit}`
+    ).catch(() => []),
   getGroups: (name: string) =>
     request<
       Array<{

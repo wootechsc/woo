@@ -402,6 +402,42 @@ function InboxPageInner() {
     [activeConversation, hydrateConversation]
   );
 
+  const handleContactEvent = useCallback(
+    (event: { eventType: string; new: Contact; old: Partial<Contact> }) => {
+      const updatedContact = event.new;
+      if (event.eventType !== "UPDATE" || !updatedContact?.id) return;
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.contact_id === updatedContact.id || c.contact?.id === updatedContact.id
+            ? {
+                ...c,
+                contact: c.contact
+                  ? { ...c.contact, ...updatedContact }
+                  : updatedContact,
+              }
+            : c,
+        ),
+      );
+      setActiveContact((prev) =>
+        prev && prev.id === updatedContact.id
+          ? { ...prev, ...updatedContact }
+          : prev,
+      );
+      setActiveConversation((prev) =>
+        prev && (prev.contact_id === updatedContact.id || prev.contact?.id === updatedContact.id)
+          ? {
+              ...prev,
+              contact: prev.contact
+                ? { ...prev.contact, ...updatedContact }
+                : updatedContact,
+            }
+          : prev,
+      );
+    },
+    []
+  );
+
   // Subscribe to realtime. The `isConnected` flag below feeds the
   // reconnect resync: realtime is best-effort and events sent while the
   // WS was disconnected (laptop sleep, network blip, background-tab
@@ -410,6 +446,7 @@ function InboxPageInner() {
     channelName: "inbox-realtime",
     onMessageEvent: handleMessageEvent,
     onConversationEvent: handleConversationEvent,
+    onContactEvent: handleContactEvent,
     enabled: true,
   });
 

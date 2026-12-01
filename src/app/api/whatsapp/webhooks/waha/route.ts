@@ -12,6 +12,13 @@ import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchInboundToEngine } from '@/lib/engine/inbound';
 import { transcribeAudio } from '@/lib/voice/voicebox-client';
 import { normalizeBrazilianWhatsappPhone } from '@/lib/whatsapp/phone-utils';
+import {
+  extractNormalizedPhone,
+  isGroupJid,
+  isLidJid,
+  isPlaceholderContactName,
+  pickPushName,
+} from '@/lib/whatsapp/waha-identity';
 import { classifyConversationAndTagContact } from '@/lib/ai/contact-classification';
 import { dispatchN8nEvent } from '@/lib/n8n/dispatch';
 import { resolveNextRoundRobinAgent } from '@/lib/routing/round-robin';
@@ -110,50 +117,56 @@ async function resolveSenderIdentity(
       message.from ||
       ''
   );
-  const isGroup = rawFrom.endsWith('@g.us');
+  const isGroup = isGroupJid(rawFrom);
   if (isGroup) {
     return { phone: rawFrom, lid: null as string | null, isGroup: true };
   }
 
-  // In WAHA NOWEB (Baileys), when `from` is a Linked Identity (`@lid`),
-  // the real phone JID (`@s.whatsapp.net` or `@c.us`) is provided in
-  // `_data.key.remoteJidAlt`, `_data.key.participantAlt`, or `remoteJidAlt`.
+  // In WAHA NOWEB (Baileys), when `remoteJid` is a Linked Identity (`@lid`),
+  // the real phone JID (`@s.whatsapp.net` or `@c.us`) may arrive in
+  // `_data.key.remoteJidAlt`, `_data.key.participantAlt`, `_data.key.senderPn`,
+  // `_data.key.recipientPn`, `message.from`, `message.to`, or `message.chatId`.
   const candidates = [
     message._data?.key?.remoteJidAlt,
     message._data?.key?.participantAlt,
+    fromMe ? message._data?.key?.recipientPn : message._data?.key?.senderPn,
+    message._data?.key?.senderPn,
+    message._data?.key?.recipientPn,
+    message._data?.Info?.SenderAlt,
+    message._data?.Info?.RecipientAlt,
     message.remoteJidAlt,
     message.participantAlt,
+    fromMe ? message.to : message.from,
+    message.chatId,
     rawFrom,
     ...(!fromMe ? [message.sender?.id] : []),
   ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
 
   const lidCandidate =
-    candidates.find((c) => c.endsWith('@lid')) ||
-    (rawFrom.endsWith('@lid') ? rawFrom : null);
+    candidates.find((c) => isLidJid(c)) ||
+    (isLidJid(rawFrom) ? rawFrom : null);
 
-  let phoneJid = candidates.find(
-    (c) =>
-      !c.endsWith('@lid') &&
-      !c.endsWith('@g.us') &&
-      (c.endsWith('@s.whatsapp.net') ||
-        c.endsWith('@c.us') ||
-        /^\+?\d+$/.test(c.split('@')[0]))
-  );
+  let phone = '';
+  for (const candidate of candidates) {
+    const normalized = extractNormalizedPhone(candidate);
+    if (normalized) {
+      phone = normalized;
+      break;
+    }
+  }
 
   // If only a @lid was in the webhook payload, ask WAHA's LID mapping endpoint
-  if (!phoneJid && lidCandidate && typeof wahaSessions.resolveLid === 'function') {
+  if (!phone && lidCandidate && typeof wahaSessions.resolveLid === 'function') {
     const resolved = await wahaSessions
       .resolveLid(session, lidCandidate)
       .catch(() => null);
     if (resolved?.pn) {
-      phoneJid = resolved.pn;
+      phone = extractNormalizedPhone(resolved.pn);
     }
   }
 
-  const finalJid = phoneJid && !phoneJid.endsWith('@lid') ? phoneJid : '';
-  const digits = finalJid.split('@')[0].split(':')[0].replace(/\D/g, '');
   return {
-    phone: digits,
+    phone,
     lid: lidCandidate ? lidCandidate.trim() : null,
     isGroup: false,
   };
@@ -383,23 +396,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const mePushName = String(payload.me?.pushName || inner.me?.pushName || '').trim();
+    const blockedNames = [mePushName, channel.name];
+
     // Customer's real name (`_data.pushName` in NOWEB/Baileys, `notifyName` in WEBJS).
     // NEVER use `payload.me.pushName` (that is the connected instance's own name!).
-    const customerName: string =
-      (fromMe ? phone : '') ||
-      message._data?.pushName ||
-      message._data?.notifyName ||
-      message.notifyName ||
-      message.pushName ||
-      message.sender?.pushname ||
-      message.sender?.name ||
-      phone;
+    let resolvedPushName: string | null = !isGroup && !fromMe
+      ? pickPushName(
+          [
+            message._data?.pushName,
+            message._data?.notifyName,
+            message._data?.senderName,
+            message._data?.verifiedBizName,
+            message.notifyName,
+            message.pushName,
+            message.pushname,
+            message.sender?.pushName,
+            message.sender?.pushname,
+            message.sender?.name,
+          ],
+          blockedNames
+        )
+      : null;
 
-    const contactName = isGroup
-      ? (groupSubject || 'Grupo WhatsApp')
-      : customerName;
-
-    const mePushName = String(payload.me?.pushName || '').trim();
     const lidDigits = lid ? lid.split('@')[0].replace(/\D/g, '') : '';
 
     // Resolve or create Contact (also auto-healing any contact previously created with @lid digits)
@@ -425,21 +444,63 @@ export async function POST(request: NextRequest) {
       ).catch(() => null);
     }
 
+    // If the webhook payload did not include a pushName and the contact is new
+    // or still has a placeholder/numeric/LID name, ask WAHA's contacts endpoint.
+    const needsContactNameLookup =
+      !isGroup &&
+      !resolvedPushName &&
+      (!existingContact ||
+        isPlaceholderContactName(existingContact.name, {
+          phone: existingContact.phone,
+          lidDigits,
+          channelName: channel.name,
+          mePushName,
+        }));
+
+    if (needsContactNameLookup && typeof wahaSessions.getContact === 'function') {
+      const contactInfo =
+        (await wahaSessions.getContact(session, `${phone}@c.us`).catch(() => null)) ||
+        (lid ? await wahaSessions.getContact(session, lid).catch(() => null) : null);
+      if (contactInfo) {
+        resolvedPushName = pickPushName(
+          [
+            contactInfo.pushname,
+            contactInfo.pushName,
+            contactInfo.name,
+            contactInfo.shortName,
+          ],
+          blockedNames
+        );
+      }
+    }
+
+    const customerName: string = resolvedPushName || phone;
+    const contactName = isGroup
+      ? (groupSubject || 'Grupo WhatsApp')
+      : customerName;
+
     if (existingContact?.id) {
       contactId = existingContact.id;
-      const shouldUpdatePhone =
+      const shouldUpdatePhone = Boolean(
         existingContact.phone &&
-        lidDigits &&
-        existingContact.phone === lidDigits &&
-        phone !== lidDigits;
+          lidDigits &&
+          existingContact.phone === lidDigits &&
+          phone !== lidDigits
+      );
+      const existingHasPlaceholderName = isPlaceholderContactName(
+        existingContact.name,
+        {
+          phone: existingContact.phone,
+          lidDigits,
+          channelName: channel.name,
+          mePushName,
+        }
+      );
       const shouldUpdateName =
         !isGroup &&
-        customerName &&
-        customerName !== phone &&
-        (!existingContact.name ||
-          existingContact.name === existingContact.phone ||
-          existingContact.name === lidDigits ||
-          (mePushName && existingContact.name === mePushName));
+        existingHasPlaceholderName &&
+        ((Boolean(resolvedPushName) && existingContact.name !== resolvedPushName) ||
+          (shouldUpdatePhone && existingContact.name !== customerName));
       const shouldUpdateGroup =
         isGroup &&
         groupSubject &&
@@ -666,7 +727,7 @@ export async function POST(request: NextRequest) {
         : null;
       // Only the delivery that inserts this message can emit message.received.
       const shouldDeduplicate = isDirectInbound && stableMessageId !== null;
-      const { data: insertedRows, error: messageError } = shouldDeduplicate
+      let { data: insertedRows, error: messageError } = shouldDeduplicate
         ? await msgTable.upsert(msgRow, {
             onConflict: 'conversation_id,message_id',
             ignoreDuplicates: true,
@@ -674,6 +735,34 @@ export async function POST(request: NextRequest) {
         : externalMessageId
           ? await msgTable.upsert(msgRow, { onConflict: 'conversation_id,message_id' })
           : await msgTable.insert(msgRow);
+
+      // Defensive fallback for fresh databases that haven't yet created
+      // idx_messages_conversation_message_id (SQLSTATE 42P10): never drop a
+      // live WhatsApp message because of a missing ON CONFLICT index.
+      if (messageError && (messageError as { code?: string }).code === '42P10') {
+        let alreadyExists = false;
+        if (externalMessageId) {
+          const { data: existingMsg } = await client
+            .from('messages')
+            .select('id')
+            .eq('conversation_id', conversationId)
+            .eq('message_id', externalMessageId)
+            .limit(1)
+            .maybeSingle();
+          alreadyExists = Boolean(existingMsg?.id);
+        }
+        if (alreadyExists) {
+          insertedRows = [];
+          messageError = null;
+        } else {
+          const fallbackRes = await client
+            .from('messages')
+            .insert(msgRow)
+            .select('id');
+          insertedRows = fallbackRes.data;
+          messageError = fallbackRes.error;
+        }
+      }
 
       const emitConversation = isDirectInbound && conversationCreated;
       const emitMessage = !messageError && shouldDeduplicate && Boolean(insertedRows?.length);
