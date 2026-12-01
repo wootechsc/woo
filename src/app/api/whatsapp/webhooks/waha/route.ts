@@ -273,24 +273,42 @@ export async function POST(request: NextRequest) {
     payload.session || inner.session || inner.name || 'default'
   );
 
+  const meRawId = String(payload.me?.id || inner.me?.id || '');
+  const mePhoneDigits =
+    meRawId && !meRawId.endsWith('@lid')
+      ? meRawId.split('@')[0].split(':')[0].replace(/\D/g, '')
+      : '';
+
   const client = db();
-  const { data: channel } = await client
+  let { data: channel } = await client
     .from('whatsapp_channels')
     .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id')
     .eq('provider', 'waha')
     .eq('phone_number_id', session)
     .maybeSingle();
 
+  // Global WAHA webhooks may omit the session name or report `default`.
+  // The connected number comes with every event and identifies the same
+  // channel without accepting arbitrary sender-controlled identifiers.
+  if (!channel && mePhoneDigits) {
+    const { data: channelByPhone } = await client
+      .from('whatsapp_channels')
+      .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id')
+      .eq('provider', 'waha')
+      .eq('waba_id', mePhoneDigits)
+      .maybeSingle();
+    channel = channelByPhone;
+  }
+
   if (!channel) {
-    return NextResponse.json({ accepted: true, ignored: 'unknown_session' });
+    console.warn('[waha-webhook] unknown session', {
+      session,
+      connectedPhone: mePhoneDigits || null,
+    });
+    return NextResponse.json({ error: 'Unknown WAHA session' }, { status: 404 });
   }
 
   // Extract the connected instance's own real phone number from `payload.me.id` (e.g. "554991439451@c.us")
-  const meRawId = String(payload.me?.id || inner.me?.id || '');
-  const mePhoneDigits =
-    meRawId && !meRawId.endsWith('@lid')
-      ? meRawId.split('@')[0].split(':')[0].replace(/\D/g, '')
-      : '';
 
   // 1. Session status update
   const rawStatus = String(inner.status || payload.status || '').toUpperCase();
