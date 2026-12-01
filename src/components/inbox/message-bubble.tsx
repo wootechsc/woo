@@ -24,6 +24,7 @@ import {
 } from "./message-media";
 import { InteractivePreview } from "@/components/interactive/interactive-preview";
 import { useTranslations } from "next-intl";
+import { MessageText } from "./message-text";
 
 interface MessageBubbleProps {
   message: Message;
@@ -123,7 +124,7 @@ function MessageContent({
     case "text":
       return (
         <p className="whitespace-pre-wrap break-words text-sm">
-          {message.content_text}
+          <MessageText text={message.content_text} />
         </p>
       );
 
@@ -137,7 +138,7 @@ function MessageContent({
           )}
           {message.content_text && (
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-              {message.content_text}
+              <MessageText text={message.content_text} />
             </p>
           )}
         </div>
@@ -153,7 +154,7 @@ function MessageContent({
           )}
           {message.content_text && (
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-              {message.content_text}
+              <MessageText text={message.content_text} />
             </p>
           )}
         </div>
@@ -257,14 +258,14 @@ function MessageContent({
               {t("buttonReply")}
             </span>
             <p className="whitespace-pre-wrap break-words text-sm">
-              {message.content_text || t("interactiveReply")}
+              <MessageText text={message.content_text || t("interactiveReply")} />
             </p>
           </div>
         );
       }
       return (
         <p className="whitespace-pre-wrap break-words text-sm">
-          {message.content_text || t("interactiveReply")}
+          <MessageText text={message.content_text || t("interactiveReply")} />
         </p>
       );
     }
@@ -272,7 +273,7 @@ function MessageContent({
     default:
       return (
         <p className="whitespace-pre-wrap break-words text-sm">
-          {message.content_text || t("unsupported")}
+          <MessageText text={message.content_text || t("unsupported")} />
         </p>
       );
   }

@@ -3287,3 +3287,9 @@ Formato: `[data] o quê · por quê · arquivos`.
 - Causa raiz: `src/app/api/whatsapp/sync/route.ts` procurava o perfil autenticado por `profiles.id`, mas o vínculo com Supabase Auth está em `profiles.user_id`; o fallback administrativo repetia o filtro incorreto e retornava `No account context found` (HTTP 400).
 - Corrigidas as duas consultas para filtrar por `user_id`, preservando o fallback com service role e o isolamento por `authUser.id`.
 - Verificação: `npm run typecheck` e `git diff --check` aprovados; o teste focado foi iniciado, mas não apresentou o resumo do runner nesta sessão.
+# 2026-12-01 — Inbox WAHA: histórico, links e mídia
+
+- A sincronização da Inbox passou a respeitar `import_from`/`import_to` por instância e buscar até 100 mensagens por conversa, preservando tipo, MIME e URL de mídias WAHA.
+- Adicionada configuração visual de período em `Canais`, com validação de datas e migração aditiva `136_whatsapp_import_period.sql`.
+- URLs em mensagens e legendas agora são links seguros, abrindo em nova aba.
+- Testes focados: `src/app/api/whatsapp/sync/route.test.ts` e `src/app/api/inbox/bulk-delete.test.ts` — 6 testes aprovados. `git diff --check` aprovado. `typecheck` e `eslint` ficaram sem concluir nesta sessão.

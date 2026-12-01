@@ -34,6 +34,10 @@ interface SyncChatItem {
     type?: string;
     notifyName?: string;
     pushName?: string;
+    mediaUrl?: string;
+    media_url?: string;
+    mimetype?: string;
+    filename?: string;
     _data?: {
       pushName?: string;
       notifyName?: string;
@@ -95,9 +99,14 @@ export async function POST(_request: NextRequest) {
     }
 
     const db = adminDb();
+    const body = (await _request.json().catch(() => ({}))) as { from?: string; to?: string };
+    const requestedFrom = body.from ? new Date(body.from) : null;
+    const requestedTo = body.to ? new Date(body.to) : null;
+    const validFrom = requestedFrom && !Number.isNaN(requestedFrom.getTime()) ? requestedFrom : null;
+    const validTo = requestedTo && !Number.isNaN(requestedTo.getTime()) ? requestedTo : null;
     const { data: channels, error: channelsError } = await db
       .from('whatsapp_channels')
-      .select('id,account_id,user_id,name,phone_number_id,connection_state')
+      .select('id,account_id,user_id,name,phone_number_id,connection_state,import_from,import_to')
       .eq('account_id', accountId)
       .eq('provider', 'waha')
       .eq('connection_state', 'connected')
@@ -487,21 +496,30 @@ export async function POST(_request: NextRequest) {
           // Persist the latest overview message into `messages` if available so
           // synced conversations immediately show history instead of appearing empty.
           if (!conversationId) throw new Error('Falha ao localizar ou criar a conversa.');
-          const history = await wahaSessions.getChatMessages(sessionName, item.id);
+          const importFrom = validFrom ?? (channel.import_from ? new Date(channel.import_from) : null);
+          const importTo = validTo ?? (channel.import_to ? new Date(channel.import_to) : null);
+          const history = await wahaSessions.getChatMessages(sessionName, item.id, 100);
           const recent = history.length ? history : lastMsg ? [lastMsg] : [];
           for (const entry of recent.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))) {
             if (!entry.id || (!entry.body && !entry.hasMedia)) continue;
+            const entryDate = toIsoTimestamp(entry.timestamp);
+            if (importFrom && entryDate && new Date(entryDate) < importFrom) continue;
+            if (importTo && entryDate && new Date(entryDate) > importTo) continue;
+            const mediaUrl = entry.mediaUrl || entry.media_url || null;
+            const contentType = entry.type === 'image' ? 'image' : entry.type === 'video' ? 'video' : entry.type === 'audio' || entry.type === 'ptt' ? 'audio' : entry.hasMedia ? 'document' : 'text';
             const { error } = await db
               .from('messages')
               .upsert(
                 {
                   conversation_id: conversationId,
                   sender_type: entry.fromMe ? 'agent' : 'customer',
-                  content_type: entry.hasMedia ? 'document' : 'text',
+                  content_type: contentType,
                   content_text: entry.body || '[Mídia]',
+                  media_url: mediaUrl ? (mediaUrl.startsWith('http') ? mediaUrl : `/api/whatsapp/media/waha/${mediaUrl.replace(/^\/api\/files\//, '')}`) : null,
+                  media_type: entry.mimetype || null,
                   message_id: entry.id,
                   status: 'delivered',
-                  created_at: toIsoTimestamp(entry.timestamp) || lastMessageAt,
+                  created_at: entryDate || lastMessageAt,
                   metadata: {
                     waha_session: sessionName,
                     channel_id: channel.id,

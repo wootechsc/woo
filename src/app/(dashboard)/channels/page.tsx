@@ -19,6 +19,8 @@ type Instance = {
   onboarding_completed?: boolean;
   business_hours_enabled?: boolean;
   ai_agent_id?: string | null;
+  import_from?: string | null;
+  import_to?: string | null;
 };
 
 type Member = { user_id: string; full_name: string; email?: string | null; role: string };
@@ -55,6 +57,9 @@ export default function ChannelsPage() {
   const [humanFallbackUserId, setHumanFallbackUserId] = useState('');
   const [agentId, setAgentId] = useState('');
   const [businessHoursEnabled, setBusinessHoursEnabled] = useState(false);
+  const [importFrom, setImportFrom] = useState('');
+  const [importTo, setImportTo] = useState('');
+  const [periodInstanceId, setPeriodInstanceId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await fetch('/api/whatsapp/instances', {
@@ -163,6 +168,17 @@ export default function ChannelsPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function saveImportPeriod(instance: Instance) {
+    setLoading(true); setError('');
+    try {
+      const response = await fetch('/api/whatsapp/instances', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'set_import_period', id: instance.id, importFrom: importFrom || null, importTo: importTo || null }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Não foi possível salvar o período.');
+      setPeriodInstanceId(null); await refresh();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Não foi possível salvar o período.'); }
+    finally { setLoading(false); }
   }
 
   async function completeOnboarding(instance: Instance) {
@@ -328,6 +344,13 @@ export default function ChannelsPage() {
                   >
                     Atualizar
                   </Button>
+                </div>
+                <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+                  <div><p className="text-sm font-medium">Período de importação</p><p className="text-xs text-muted-foreground">Defina o intervalo do histórico ao sincronizar esta instância.</p></div>
+                  {periodInstanceId === instance.id ? <>
+                    <div className="grid grid-cols-2 gap-2"><Input type="datetime-local" value={importFrom} onChange={(e) => setImportFrom(e.target.value)} aria-label="Data inicial da importação" /><Input type="datetime-local" value={importTo} onChange={(e) => setImportTo(e.target.value)} aria-label="Data final da importação" /></div>
+                    <div className="flex gap-2"><Button size="sm" onClick={() => void saveImportPeriod(instance)} disabled={loading}>Salvar período</Button><Button size="sm" variant="ghost" onClick={() => setPeriodInstanceId(null)}>Cancelar</Button></div>
+                  </> : <Button size="sm" variant="outline" onClick={() => { setPeriodInstanceId(instance.id); setImportFrom(instance.import_from ? new Date(instance.import_from).toISOString().slice(0, 16) : ''); setImportTo(instance.import_to ? new Date(instance.import_to).toISOString().slice(0, 16) : ''); }}>Configurar período</Button>}
                 </div>
               </CardContent>
             </Card>

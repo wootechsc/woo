@@ -585,6 +585,10 @@ export const wahaSessions = {
         timestamp?: number;
         fromMe?: boolean;
         hasMedia?: boolean;
+        mediaUrl?: string;
+        media_url?: string;
+        mimetype?: string;
+        filename?: string;
         type?: string;
         notifyName?: string;
         pushName?: string;

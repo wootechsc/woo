@@ -337,6 +337,19 @@ export async function PUT(request: NextRequest) {
 
   const db = admin();
 
+  if (body?.action === 'set_import_period') {
+    const channelId = typeof body?.id === 'string' ? body.id : null;
+    const from = body?.importFrom ? new Date(String(body.importFrom)) : null;
+    const to = body?.importTo ? new Date(String(body.importTo)) : null;
+    if (!channelId || (from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) {
+      return NextResponse.json({ success: false, error: 'Informe um período válido.' }, { status: 400 });
+    }
+    if (from && to && from > to) return NextResponse.json({ success: false, error: 'A data inicial deve ser anterior à data final.' }, { status: 400 });
+    const { data: updated, error } = await db.from('whatsapp_channels').update({ import_from: from?.toISOString() ?? null, import_to: to?.toISOString() ?? null, updated_at: new Date().toISOString() }).eq('id', channelId).eq('account_id', current.accountId).select('id,import_from,import_to').maybeSingle();
+    if (error || !updated) return NextResponse.json({ success: false, error: 'Não foi possível salvar o período.' }, { status: 500 });
+    return NextResponse.json({ success: true, instance: updated });
+  }
+
   if (body?.action === 'complete_onboarding') {
     const channelId = typeof body?.id === 'string' ? body.id : null;
     const humanFallbackUserId = typeof body?.humanFallbackUserId === 'string'
@@ -410,7 +423,7 @@ export async function PUT(request: NextRequest) {
   }
   let query = db
     .from('whatsapp_channels')
-    .select('id,name,phone_number_id,connection_state')
+    .select('id,name,phone_number_id,connection_state,import_from,import_to')
     .eq('account_id', current.accountId)
     .eq('provider', 'waha');
   if (id) query = query.eq('id', id);

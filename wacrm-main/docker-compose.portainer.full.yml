@@ -1,0 +1,422 @@
+# ==============================================================================
+# WooChat / Woodesk Comercial — Stack Swarm Oficial (Portainer Web UI)
+# Cluster Swarm: core.wootech.com.br (woo-core-01)
+# Rede Overlay Externa: woo-network (ID: 90dc9qtro0euu4ype94xoawb7)
+# Repositório Principal: https://github.com/fluowai/woochat
+# Domínio Principal: https://woochat.wootech.com.br (e woocrm.wootech.com.br)
+# Motor WhatsApp: WAHA HTTP API
+# Motor VoIP: WaCalls (WhatsApp VoIP WebRTC em Go)
+# Motor Funis: WooFunnel Typebot (https://github.com/fluowai/woofunnel)
+# ==============================================================================
+
+version: '3.8'
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. Aplicação Principal: WooChat / CRM (Next.js 16 Standalone)
+  # ----------------------------------------------------------------------------
+  woocrm-app:
+    image: ghcr.io/wootechsc/woo:latest
+    networks:
+      - woo-network
+    depends_on:
+      - woocrm-redis
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+
+      # Domínio Canônico e Identidade da Marca
+      - NEXT_PUBLIC_SITE_URL=https://woochat.wootech.com.br
+      - NEXT_PUBLIC_APP_LOCALE=pt
+      - NEXT_PUBLIC_BRAND_NAME=Wootech CRM
+      - NEXT_PUBLIC_BRAND_SHORT=WooChat
+      - NEXT_PUBLIC_BRAND_ORG=Wootech
+      - NEXT_PUBLIC_BRAND_URL=https://wootech.com.br
+
+      # Banco de Dados Supabase (Nuvem Oficial AWS sa-east-1)
+      - NEXT_PUBLIC_SUPABASE_URL=https://tmcwacoaxkjfmlilmolz.supabase.co
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRtY3dhY29heGtqZm1saWxtb2x6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4NDIxMTYsImV4cCI6MjEwNzQxODExNn0.TP6YSPoAUgJGWGLE8BWjP6OVME3gBsG8uFXZEl6fQtQ
+      - SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRtY3dhY29heGtqZm1saWxtb2x6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTg0MjExNiwiZXhwIjoyMTA3NDE4MTE2fQ.UleTkEcUpyX53QSVAej_gA9xMjRTw62veTfOzkYyvHM
+      - SUPABASE_JWT_SECRET=5pztxCcpNzSyMi5qEUFNPRztLHSjQbovI29A2WDyHU89cySgGEiRtdTpNyhuYni+24xOmHQPA0VCiX7NoNp0OQ==
+      - DATABASE_URL=postgresql://postgres.tmcwacoaxkjfmlilmolz:VrtYoeNB5apKoaQV@aws-1-sa-east-1.pooler.supabase.com:6543/postgres
+
+      # Segurança, Assinatura e Criptografia
+      - ENCRYPTION_KEY=3cdba78c2171eb633c0db70c04a3076a2262a52c6500871f439727872091fdd2
+      - META_APP_SECRET=placeholder-meta-app-secret-dev
+      - AUTOMATION_CRON_SECRET=wootech-cron-secret-8180c32094e6042d
+
+      # E-mail Transacional & Marketing (Resend)
+      - RESEND_API_KEY=re_b6DBevLZ_7k5caKp2DWMLxojbUdRbwCXY
+      - RESEND_FROM_EMAIL=noreply@woochat.wootech.com.br
+      - RESEND_FROM_NAME=Wootech CRM
+
+      # WAHA HTTP API
+      - WAHA_BASE_URL=http://woocrm-waha:3000
+      - WAHA_API_KEY=d6863907a1bbe43702c0794c9c26af0e0bf7ba1bb204c605
+      - WAHA_WEBHOOK_SECRET=9c618357c75ea72f22b5c0d627f5a948df69d87d130d2515
+      - WAHA_WEBHOOK_URL=http://woocrm-app:3000/api/whatsapp/webhooks/waha
+      - WAHA_ALLOW_QUERY_SECRET=true
+
+      # Armazenamento MinIO S3 Dedicado (WooChat)
+      - STORAGE_PROVIDER=minio
+      - MINIO_ENDPOINT=https://storage.wootech.com.br
+      - MINIO_BUCKET=woochat
+      - MINIO_ACCESS_KEY=VLL4JDNIPJKPPF30PXA4
+      - MINIO_SECRET_KEY=M7si1sb+Yb9w+g+mVCvNtX+IrTI3EsV+9YPyvfmL
+      - MINIO_REGION=us-east-1
+      - MINIO_PUBLIC_BASE_URL=https://storage.wootech.com.br
+
+      # Integração de Funis (WooFunnel / Typebot)
+      - TYPEBOT_BUILDER_URL=https://builder.woocrm.wootech.com.br
+      - TYPEBOT_VIEWER_URL=https://bot.woocrm.wootech.com.br
+
+      # Motor de Voz VoIP (WaCalls)
+      - WACALLS_BASE_URL=http://woocrm-wacalls:8080
+      - WACALLS_API_KEY=wootech-calls-secret-2026
+      - NEXT_PUBLIC_WACALLS_URL=https://calls.wootech.com.br
+
+      # FreeLLM Proxy (IA)
+      - FREELLM_BASE_URL=https://free.wootech.com.br/v1
+      - FREELLM_API_KEY=freellmapi-068a3dd0208a0bd124c766e08da5183e33c6486a37887ac6
+      - OPENAI_BASE_URL=https://free.wootech.com.br/v1
+      - OPENAI_API_KEY=freellmapi-068a3dd0208a0bd124c766e08da5183e33c6486a37887ac6
+
+      # Voicebox — Motor de Síntese de Voz (TTS), Clonagem Zero-Shot e Transcrição (STT)
+      - VOICEBOX_BASE_URL=http://woocrm-voicebox:17493
+      - VOICEBOX_API_KEY=1a49714702fbee5e00a7b19453db4d50dab83b170ed20953
+      - VOICEBOX_DEFAULT_VOICE=wootech-consultant-pt
+
+      # Cache Redis
+      - REDIS_URL=redis://woocrm-redis:6379
+
+      # Prospecção B2B (Opcional — sem estas vars usa OpenStreetMap e BrasilAPI gratuitos)
+      - GOSOM_SCRAPER_URL=http://woocrm-gmaps-scraper:8080
+      - GOSOM_SCRAPER_API_KEY=
+      - SERPER_API_KEY=
+      - MINHA_RECEITA_URL=
+      # Prospecção B2B — motores internos e APIs externas autorizadas
+      - PROSPECTING_DISCOVERY_URL=
+      - CNPJ_TODAY_API_KEY=
+      - OVERPASS_URL=
+
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      labels:
+        - 'traefik.enable=true'
+        - 'traefik.docker.network=woo-network'
+        - 'traefik.http.routers.woocrm.rule=Host(`woochat.wootech.com.br`)'
+        - 'traefik.http.routers.woocrm.entrypoints=websecure'
+        - 'traefik.http.routers.woocrm.tls=true'
+        - 'traefik.http.routers.woocrm.tls.certresolver=letsencrypt'
+        - 'traefik.http.routers.woocrm.service=woocrm'
+        - 'traefik.http.services.woocrm.loadbalancer.server.port=3000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://localhost:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ----------------------------------------------------------------------------
+  # 2. Motor de WhatsApp: WAHA
+  # ----------------------------------------------------------------------------
+  woocrm-waha:
+    image: devlikeapro/waha:latest
+    networks:
+      - woo-network
+    environment:
+      - WHATSAPP_DEFAULT_ENGINE=NOWEB
+      - WAHA_API_KEY=d6863907a1bbe43702c0794c9c26af0e0bf7ba1bb204c605
+      - WAHA_API_KEY_EXCLUDE_PATH=ping,health
+      - WAHA_DASHBOARD_USERNAME=admin
+      - WAHA_DASHBOARD_PASSWORD=a959a1c35e37eea779f020913ddcd66b
+      - WHATSAPP_HOOK_URL=http://woocrm-app:3000/api/whatsapp/webhooks/waha
+      - WHATSAPP_HOOK_CUSTOM_HEADERS=X-Waha-Webhook-Secret:9c618357c75ea72f22b5c0d627f5a948df69d87d130d2515
+      - WHATSAPP_HOOK_EVENTS=session.status,message,message.any,group.v2.update
+      - WAHA_SESSION_CONFIG_IGNORE_GROUPS=false
+    volumes:
+      - woocrm-waha-data:/app/.sessions
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:3000/ping']
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  
+  # ----------------------------------------------------------------------------
+  # 4. Cache & PubSub em Memória (Redis 7)
+  # ----------------------------------------------------------------------------
+  woocrm-redis:
+    image: redis:7-alpine
+    networks:
+      - woo-network
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - woocrm-redis-data:/data
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # 4b. Google Maps Scraper — interno, sem expor a porta ao público
+  woocrm-gmaps-scraper:
+    image: gosom/google-maps-scraper:latest
+    networks:
+      - woo-network
+    command: ['-data-folder', '/gmapsdata']
+    volumes:
+      - gmaps-playwright-cache:/opt
+      - gmaps-scraper-data:/gmapsdata
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 1536M
+
+  # ----------------------------------------------------------------------------
+  # 5. Agendador Automático de Tarefas em Segundo Plano (HTTP Cron)
+  # ----------------------------------------------------------------------------
+  woocrm-cron:
+    image: alpine:latest
+    networks:
+      - woo-network
+    depends_on:
+      - woocrm-app
+    environment:
+      - CRON_SECRET=wootech-cron-secret-8180c32094e6042d
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache curl tzdata &&
+        cp /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime &&
+        printf '%s\n' \
+          "* * * * * curl -sf -H 'Authorization: Bearer $$CRON_SECRET' http://woocrm-app:3000/api/automations/cron > /dev/null 2>&1" \
+          "* * * * * curl -sf -H 'Authorization: Bearer $$CRON_SECRET' http://woocrm-app:3000/api/flows/cron > /dev/null 2>&1" \
+          "* * * * * curl -sf -X POST -H 'Authorization: Bearer $$CRON_SECRET' http://woocrm-app:3000/api/cadences/queue > /dev/null 2>&1" \
+          "*/5 * * * * curl -sf -H 'Authorization: Bearer $$CRON_SECRET' http://woocrm-app:3000/api/stacks/heartbeat > /dev/null 2>&1" \
+          > /etc/crontabs/root &&
+        echo 'Cron scheduler pronto e ativo para woochat.wootech.com.br' &&
+        crond -f -l 8
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  # ----------------------------------------------------------------------------
+  # 6. Banco de Dados Dedicado dos Funis (PostgreSQL 16)
+  # ----------------------------------------------------------------------------
+  typebot-db:
+    image: postgres:16-alpine
+    networks:
+      - woo-network
+    environment:
+      - POSTGRES_DB=typebot
+      - POSTGRES_USER=typebot
+      - POSTGRES_PASSWORD=768d830e8362e54de0c89d2cd6e2fb3ed192267d
+    volumes:
+      - typebot-db-data:/var/lib/postgresql/data
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U typebot -d typebot']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 7. Criador de Funis / Builder Oficial (fluowai/woofunnel)
+  # ----------------------------------------------------------------------------
+  typebot-builder:
+    image: ghcr.io/fluowai/woofunnel-builder:latest
+    networks:
+      - woo-network
+    depends_on:
+      - typebot-db
+    environment:
+      - NODE_ENV=production
+      - NEXTAUTH_URL=https://builder.woocrm.wootech.com.br
+      - NEXT_PUBLIC_VIEWER_URL=https://bot.woocrm.wootech.com.br
+      - ENCRYPTION_SECRET=d3883028eab39d3574e6672192152003
+      - DATABASE_URL=postgresql://typebot:768d830e8362e54de0c89d2cd6e2fb3ed192267d@typebot-db:5432/typebot
+      - DISABLE_TELEMETRY=true
+      - ADMIN_EMAIL=admin@wootech.com.br
+      - DEFAULT_WORKSPACE_NAME=Wootech
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      labels:
+        - 'traefik.enable=true'
+        - 'traefik.docker.network=woo-network'
+        - 'traefik.http.routers.typebot-builder.rule=Host(`builder.woocrm.wootech.com.br`) || Host(`flows.woocrm.wootech.com.br`)'
+        - 'traefik.http.routers.typebot-builder.entrypoints=websecure'
+        - 'traefik.http.routers.typebot-builder.tls=true'
+        - 'traefik.http.routers.typebot-builder.tls.certresolver=letsencrypt'
+        - 'traefik.http.routers.typebot-builder.service=typebot-builder'
+        - 'traefik.http.services.typebot-builder.loadbalancer.server.port=3000'
+
+  # ----------------------------------------------------------------------------
+  # 8. Motor de Execução / Viewer Oficial (fluowai/woofunnel)
+  # ----------------------------------------------------------------------------
+  typebot-viewer:
+    image: ghcr.io/fluowai/woofunnel-viewer:latest
+    networks:
+      - woo-network
+    depends_on:
+      - typebot-db
+    environment:
+      - NODE_ENV=production
+      - NEXTAUTH_URL=https://bot.woocrm.wootech.com.br
+      - NEXT_PUBLIC_VIEWER_URL=https://bot.woocrm.wootech.com.br
+      - ENCRYPTION_SECRET=d3883028eab39d3574e6672192152003
+      - DATABASE_URL=postgresql://typebot:768d830e8362e54de0c89d2cd6e2fb3ed192267d@typebot-db:5432/typebot
+      - DISABLE_TELEMETRY=true
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      labels:
+        - 'traefik.enable=true'
+        - 'traefik.docker.network=woo-network'
+        - 'traefik.http.routers.typebot-viewer.rule=Host(`bot.woocrm.wootech.com.br`)'
+        - 'traefik.http.routers.typebot-viewer.entrypoints=websecure'
+        - 'traefik.http.routers.typebot-viewer.tls=true'
+        - 'traefik.http.routers.typebot-viewer.tls.certresolver=letsencrypt'
+        - 'traefik.http.routers.typebot-viewer.service=typebot-viewer'
+        - 'traefik.http.services.typebot-viewer.loadbalancer.server.port=3000'
+
+  # ----------------------------------------------------------------------------
+  # 9. Proxy Seguro de Imagens Docker (hub.wootech.com.br)
+  #    Permite que stacks on-premise baixem imagens sem expor o GitHub
+  # ----------------------------------------------------------------------------
+  woocrm-hub:
+    image: registry:2
+    networks:
+      - woo-network
+    environment:
+      - REGISTRY_PROXY_REMOTEURL=https://ghcr.io
+      - REGISTRY_PROXY_USERNAME=fluowai
+      # Cole seu token GitHub (read:packages) caso puxe imagens privadas do ghcr.io
+      - REGISTRY_PROXY_PASSWORD=
+      - REGISTRY_STORAGE_DELETE_ENABLED=false
+    volumes:
+      - woocrm-hub-data:/var/lib/registry
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=woo-network'
+      - 'traefik.http.routers.woocrm-hub.rule=Host(`hub.wootech.com.br`)'
+      - 'traefik.http.routers.woocrm-hub.entrypoints=websecure'
+      - 'traefik.http.routers.woocrm-hub.tls=true'
+      - 'traefik.http.routers.woocrm-hub.tls.certresolver=letsencrypt'
+      - 'traefik.http.routers.woocrm-hub.priority=100'
+      - 'traefik.http.routers.woocrm-hub.service=woocrm-hub'
+      - 'traefik.http.services.woocrm-hub.loadbalancer.server.port=5000'
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      labels:
+        - 'traefik.enable=true'
+        - 'traefik.docker.network=woo-network'
+        - 'traefik.http.routers.woocrm-hub.rule=Host(`hub.wootech.com.br`)'
+        - 'traefik.http.routers.woocrm-hub.entrypoints=websecure'
+        - 'traefik.http.routers.woocrm-hub.tls=true'
+        - 'traefik.http.routers.woocrm-hub.tls.certresolver=letsencrypt'
+        - 'traefik.http.routers.woocrm-hub.priority=100'
+        - 'traefik.http.routers.woocrm-hub.service=woocrm-hub'
+        - 'traefik.http.services.woocrm-hub.loadbalancer.server.port=5000'
+
+  # ----------------------------------------------------------------------------
+  # 10. Motor de Voz IA: Voicebox (Síntese TTS, Clonagem Zero-Shot e Transcrição STT)
+  # ----------------------------------------------------------------------------
+  woocrm-voicebox:
+    image: ghcr.io/jamiepine/voicebox:latest
+    command:
+      - uvicorn
+      - backend.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "17493"
+    networks:
+      - woo-network
+    environment:
+      - HOST=0.0.0.0
+      - ENVIRONMENT=production
+      - HF_HOME=/data/models
+      - VOICEBOX_API_KEY=1a49714702fbee5e00a7b19453db4d50dab83b170ed20953
+      - DEFAULT_TTS_ENGINE=kokoro
+      - TZ=America/Sao_Paulo
+    volumes:
+      - woocrm-voicebox-models:/data/models
+      - woocrm-voicebox-profiles:/app/backend/profiles
+      - woocrm-voicebox-history:/app/backend/history
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      placement:
+        constraints:
+          - node.hostname == woo-core-01
+      labels:
+        - "traefik.enable=false"
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:17493/health']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+# ==============================================================================
+# Redes (Network Topology - Docker Swarm)
+# ==============================================================================
+networks:
+  woo-network:
+    external: true
+
+# ==============================================================================
+# Volumes Persistentes
+# ==============================================================================
+volumes:
+  woocrm-waha-data:
+    name: woocrm-waha-data
+  woocrm-wacalls-data:
+    name: woocrm-wacalls-data
+  woocrm-redis-data:
+    name: woocrm-redis-data
+  typebot-db-data:
+    name: typebot-db-data
+  woocrm-hub-data:
+    name: woocrm-hub-data
+  woocrm-voicebox-models:
+    name: woocrm-voicebox-models
+  woocrm-voicebox-profiles:
+    name: woocrm-voicebox-profiles
+  woocrm-voicebox-history:
+    name: woocrm-voicebox-history
+  gmaps-playwright-cache:
+    name: gmaps-playwright-cache
+  gmaps-scraper-data:
+    name: gmaps-scraper-data

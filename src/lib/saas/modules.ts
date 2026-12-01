@@ -291,6 +291,9 @@ type AccountModuleRow = {
   module_code: string;
   enabled: boolean;
   source?: string | null;
+  status?: string | null;
+  starts_at?: string | null;
+  expires_at?: string | null;
 };
 
 export async function getAccountModules(
@@ -354,7 +357,7 @@ export async function requireModule(
   accountId: string,
   moduleCode: ModuleCode
 ): Promise<void> {
-  if (!(await hasModule(supabase, accountId, moduleCode))) {
+  if (!(await isModuleEnabledForAccount(supabase, accountId, moduleCode))) {
     throw new FeatureNotIncludedError(moduleCode);
   }
 }
@@ -380,7 +383,7 @@ export async function getEffectiveAccountModules(
     getAccountModules(supabase, accountId),
     supabase
       .from('account_modules')
-      .select('module_code, enabled, source')
+      .select('module_code, enabled, source, status, starts_at, expires_at')
       .eq('account_id', accountId),
   ]);
 
@@ -410,7 +413,14 @@ export async function getEffectiveAccountModules(
     planMap.set(pm.code, pm.enabled);
   }
 
-  const accountMap = new Map<ModuleCode, { enabled: boolean; source: AccountModuleSource }>();
+  const now = Date.now();
+  const accountMap = new Map<ModuleCode, {
+    enabled: boolean;
+    source: AccountModuleSource;
+    status: string;
+    startsAt: number | null;
+    expiresAt: number | null;
+  }>();
   const accountRows =
     !accountModsRes.error && Array.isArray(accountModsRes.data)
       ? (accountModsRes.data as AccountModuleRow[])
@@ -423,9 +433,14 @@ export async function getEffectiveAccountModules(
       rawSource === 'manual' || rawSource === 'admin' || rawSource === 'preset'
         ? rawSource
         : 'preset';
+    const startsAt = row.starts_at ? Date.parse(row.starts_at) : null;
+    const expiresAt = row.expires_at ? Date.parse(row.expires_at) : null;
     accountMap.set(row.module_code, {
       enabled: row.enabled !== false,
       source,
+      status: row.status ?? 'enabled',
+      startsAt: Number.isFinite(startsAt) ? startsAt : null,
+      expiresAt: Number.isFinite(expiresAt) ? expiresAt : null,
     });
   }
 
@@ -449,7 +464,11 @@ export async function getEffectiveAccountModules(
       } else if (hasAccountOverrides) {
         const entry = accountMap.get(meta.code);
         if (entry) {
-          enabledByAccount = entry.enabled;
+          const withinWindow =
+            (entry.startsAt === null || entry.startsAt <= now) &&
+            (entry.expiresAt === null || entry.expiresAt > now);
+          const activeStatus = entry.status === 'enabled' || entry.status === 'trial';
+          enabledByAccount = entry.enabled && activeStatus && withinWindow;
           source = entry.source;
         } else {
           enabledByAccount = false;
@@ -600,6 +619,7 @@ export async function setAccountModuleEnabled(
         module_code: m.code,
         enabled: m.code === moduleCode ? enabled : m.effectiveEnabled,
         source: m.code === moduleCode ? source : 'preset',
+        status: m.code === moduleCode ? (enabled ? 'enabled' : 'disabled') : 'enabled',
       }));
 
     const { error } = await supabase
@@ -618,6 +638,7 @@ export async function setAccountModuleEnabled(
           module_code: moduleCode,
           enabled,
           source,
+          status: enabled ? 'enabled' : 'disabled',
         },
         { onConflict: 'account_id,module_code' }
       );

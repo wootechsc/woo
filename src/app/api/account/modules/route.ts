@@ -1,14 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account';
-import {
-  applyNicheModules,
-  getEffectiveAccountModules,
-  isModuleCode,
-  ModuleToggleError,
-  setAccountModuleEnabled,
-  setAccountModulesBatch,
-  type ModuleCode,
-} from '@/lib/saas/modules';
+import { getEffectiveAccountModules } from '@/lib/saas/modules';
 import { isSegmentId, resolveSegment } from '@/lib/segments';
 import { seedSegmentResources } from '@/lib/segments/seeding';
 import { VERTICAL_MODULES } from '@/lib/verticals/catalog';
@@ -97,41 +89,20 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
     }
 
-    // 1. Single module toggle
-    if (body.moduleCode !== undefined) {
-      if (!isModuleCode(body.moduleCode) || typeof body.enabled !== 'boolean') {
-        return NextResponse.json(
-          { error: 'Informe um moduleCode válido e o booleano enabled.' },
-          { status: 400 }
-        );
-      }
-
-      if (body.moduleCode === 'medical_clinic_commercial') {
-        return NextResponse.json(
-          { error: 'Este módulo é ativado exclusivamente pelo Mega Admin ou Super Admin.' },
-          { status: 403 }
-        );
-      }
-
-      const modules = await setAccountModuleEnabled(
-        ctx.supabase,
-        ctx.accountId,
-        body.moduleCode,
-        body.enabled,
-        'manual'
-      );
-      const meta = await loadAccountNicheMeta(ctx.supabase, ctx.accountId);
+    if (body.moduleCode !== undefined || Array.isArray(body.enabledModules)) {
       return NextResponse.json(
-        buildSnapshotResponse(meta.segment, meta.onboardingCompleted, modules)
+        { error: 'A concessão e a revogação de módulos são exclusivas do Mega Admin.' },
+        { status: 403 }
       );
     }
 
-    // 2. Segment/niche update and/or batch module update
+    // Segment selection remains a tenant configuration. It applies the
+    // predefined onboarding preset; it does not grant modules outside the
+    // platform catalog or plan.
     const hasSegment = body.segment !== undefined;
-    const hasBatch = Array.isArray(body.enabledModules);
     const shouldCompleteOnboarding = body.completeOnboarding !== false;
 
-    if (!hasSegment && !hasBatch && body.completeOnboarding === undefined) {
+    if (!hasSegment && body.completeOnboarding === undefined) {
       return NextResponse.json(
         { error: 'Nenhuma alteração de nicho ou módulo informada.' },
         { status: 400 }
@@ -177,24 +148,6 @@ export async function PATCH(request: Request) {
       }
     }
 
-    if (hasBatch) {
-      const validCodes = (body.enabledModules as unknown[]).filter(
-        (item): item is ModuleCode => isModuleCode(item)
-      );
-      if (validCodes.includes('medical_clinic_commercial')) {
-        return NextResponse.json(
-          { error: 'O módulo Clínica Comercial IA é ativado exclusivamente pelo Mega Admin ou Super Admin.' },
-          { status: 403 }
-        );
-      }
-      await setAccountModulesBatch(ctx.supabase, ctx.accountId, validCodes, 'manual');
-    } else if (nextSegment && body.applyPreset !== false) {
-      await applyNicheModules(ctx.supabase, ctx.accountId, nextSegment, {
-        preserveManual: false,
-        source: 'preset',
-      });
-    }
-
     if (nextSegment) {
       try {
         await seedSegmentResources(ctx.supabase, {
@@ -215,9 +168,6 @@ export async function PATCH(request: Request) {
       buildSnapshotResponse(nextSegment ?? meta.segment, meta.onboardingCompleted, modules)
     );
   } catch (err) {
-    if (err instanceof ModuleToggleError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
-    }
     return toErrorResponse(err);
   }
 }
