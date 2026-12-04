@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { computeAvailableSlots } from '@/lib/scheduling/slots';
 import {
+  loadGoogleBusyForDate,
+  mergeBusyIntervals,
+} from '@/lib/scheduling/google-availability';
+import {
   DEFAULT_BOOKING_RULES,
   DEFAULT_SETTINGS,
   DEFAULT_TERMINOLOGY,
@@ -126,6 +130,27 @@ export async function GET(request: Request, { params }: Params) {
         )
         .map((st) => st.id);
 
+      const google = await loadGoogleBusyForDate(
+        db,
+        page.account_id,
+        eligibleStaff,
+        date,
+      );
+      if (
+        (settings.booking_rules as { require_google_calendar?: boolean })
+          .require_google_calendar === true &&
+        google.hasError
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              'A disponibilidade está temporariamente indisponível. Tente novamente em instantes.',
+            code: 'GOOGLE_AVAILABILITY_UNAVAILABLE',
+          },
+          { status: 503 },
+        );
+      }
+
       availableSlots = computeAvailableSlots({
         date,
         durationMinutes: Number(selectedService.duration_minutes || 60),
@@ -135,7 +160,10 @@ export async function GET(request: Request, { params }: Params) {
         ),
         minAdvanceHours: Number(settings.booking_rules.min_advance_hours || 1),
         availability,
-        busyMeetings: meetingsRes.data ?? [],
+        busyMeetings: mergeBusyIntervals(
+          meetingsRes.data ?? [],
+          google.intervals,
+        ),
         candidateStaffIds: eligibleStaff,
         requestedStaffId: staffId || null,
         candidateResourceIds: resources.map((r) => r.id),
@@ -342,35 +370,68 @@ export async function POST(request: Request, { params }: Params) {
     (settingsRow?.booking_rules as { auto_confirm?: boolean } | null)
       ?.auto_confirm !== false;
 
-  const { data: meeting, error } = await db
-    .from('meetings')
-    .insert({
-      account_id: page.account_id,
-      contact_id: contactId,
-      service_id: service.id,
-      staff_id: finalStaffId,
-      resource_id: finalResourceId,
-      title: `${service.name} — ${name}`,
-      scheduled_start: start.toISOString(),
-      scheduled_end: end.toISOString(),
-      status: autoConfirm ? 'confirmed' : 'scheduled',
-      source: 'public_booking',
-      price: service.price,
-      client_name: name,
-      client_phone: phone,
-      notes,
-      custom_data: customData,
-      provider: 'internal',
-    })
-    .select('id, title, scheduled_start, scheduled_end, status')
-    .single();
+  // Atomic: the RPC serializes bookings per account, re-checks the
+  // conflict and inserts in one transaction, so two simultaneous
+  // confirmations cannot both reserve the same slot.
+  const { data: meetingId, error } = await db.rpc(
+    'book_scheduling_meeting',
+    {
+      p_account_id: page.account_id,
+      p_assigned_user_id: owner?.user_id ?? null,
+      p_contact_id: contactId,
+      p_service_id: service.id,
+      p_staff_id: finalStaffId,
+      p_resource_id: finalResourceId,
+      p_title: `${service.name} — ${name}`,
+      p_start: start.toISOString(),
+      p_end: end.toISOString(),
+      p_status: autoConfirm ? 'confirmed' : 'scheduled',
+      p_source: 'public_booking',
+      p_price: service.price,
+      p_client_name: name,
+      p_client_phone: phone,
+      p_notes: notes,
+      p_custom_data: customData,
+      p_meeting_url: null,
+    },
+  );
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    const taken = /slot_taken/i.test(error.message ?? '');
+    return NextResponse.json(
+      {
+        error: taken
+          ? 'Este horário acabou de ser ocupado. Por favor, escolha outro.'
+          : error.message,
+        conflict: taken,
+      },
+      { status: taken ? 409 : 400 },
+    );
+  }
+
+  const { data: meeting } = await db
+    .from('meetings')
+    .select('id, title, scheduled_start, scheduled_end, status')
+    .eq('id', meetingId)
+    .eq('account_id', page.account_id)
+    .maybeSingle();
+
+  let googleSync: { synced: boolean; error?: string } | null = null;
+  try {
+    const { syncMeetingToGoogle } = await import(
+      '@/lib/scheduling/google-sync'
+    );
+    googleSync = await syncMeetingToGoogle(db, {
+      accountId: page.account_id,
+      meetingId: String(meetingId),
+      createMeet: Boolean(body.createMeet),
+    });
+  } catch (syncErr) {
+    console.warn('[scheduling] google sync skipped:', syncErr);
   }
 
   return NextResponse.json(
-    { success: true, meetingId: meeting.id, meeting },
-    { status: 201 }
+    { success: true, meetingId, meeting, google_sync: googleSync },
+    { status: 201 },
   );
 }

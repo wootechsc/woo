@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const maybeSingleMock = vi.fn();
 const updateResultMock = vi.fn();
+const upsertResultMock = vi.fn();
 
 vi.mock('@/lib/flows/admin-client', () => ({
   supabaseAdmin: vi.fn(() => ({
@@ -10,6 +11,9 @@ vi.mock('@/lib/flows/admin-client', () => ({
       select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: maybeSingleMock }) }) }),
       update: () => ({
         eq: () => ({ neq: () => ({ select: updateResultMock }) }),
+      }),
+      upsert: () => ({
+        select: () => ({ maybeSingle: upsertResultMock }),
       }),
     })),
   })),
@@ -48,6 +52,7 @@ describe('AbacatePay webhook route', () => {
       error: null,
     });
     updateResultMock.mockResolvedValue({ data: [{ id: 'pay-1' }], error: null });
+    upsertResultMock.mockResolvedValue({ data: { id: 'rev-1' }, error: null });
   });
 
   it('rejects unsigned requests', async () => {

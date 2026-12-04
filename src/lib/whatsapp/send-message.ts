@@ -756,5 +756,23 @@ export async function sendMessageToConversation(
     );
   }
 
+  // A human sending through the Inbox pauses AI replies for this
+  // conversation and cancels any queued automatic batch. Best-effort:
+  // never block or fail the human's message on an automation error.
+  try {
+    const { pauseAiOnHumanSend } = await import('@/lib/inbox/ai-control');
+    await pauseAiOnHumanSend(supabaseAdmin(), {
+      accountId,
+      conversationId,
+      actorUserId: params.senderId ?? null,
+      source: 'agent_send',
+    });
+  } catch (err) {
+    console.warn(
+      '[ai-control] pause-on-human-send skipped:',
+      err instanceof Error ? err.message : err
+    );
+  }
+
   return { messageId: messageRecord.id, whatsappMessageId: waMessageId };
 }

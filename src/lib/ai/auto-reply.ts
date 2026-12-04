@@ -17,6 +17,14 @@ import { synthesizeSpeech } from '@/lib/voice/voicebox-client'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { wahaProvider } from '@/lib/whatsapp/providers/waha-provider'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import {
+  AI_BATCH_DEBOUNCE_MS,
+  claimAiInboundBatch,
+  enqueueAiInboundBatch,
+  finishAiInboundBatch,
+  getAiInboundBatch,
+  isAiBatchActive,
+} from '@/lib/inbox/ai-batching'
 
 export interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -30,55 +38,104 @@ export interface DispatchArgs {
   inboundMessageId?: string
 }
 
-const DEBOUNCE_MS =
-  process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST) ? 0 : 2500
+type AiReplyOutcome = 'sent' | 'handoff' | 'cancelled' | 'skipped' | 'failed'
 
-const pendingDebounce = new Map<
-  string,
-  {
-    timer: NodeJS.Timeout
-    args: DispatchArgs
-  }
->()
+const localBatchTimers = new Map<string, NodeJS.Timeout>()
 
 /**
  * AI auto-reply for a freshly-arrived inbound message.
  *
- * Invoked from WhatsApp webhooks (both WAHA and Meta Cloud API).
- * Debounces rapid consecutive messages within 2.5 seconds to build
- * a coherent context before generating a natural, humanized reply.
+ * Invoked from WhatsApp webhooks (both WAHA and Meta Cloud API). In
+ * production the message is appended to a durable, conversation-scoped
+ * batch and processed after a short debounce, so rapid consecutive
+ * messages share one reply. In tests (debounce 0) it processes inline,
+ * preserving the existing unit-test contract.
+ *
  * Never throws — failures are logged and gracefully handled.
  */
 export async function dispatchInboundToAiReply(
   args: DispatchArgs,
 ): Promise<void> {
-  const { conversationId } = args
-
-  if (DEBOUNCE_MS <= 0) {
+  if (AI_BATCH_DEBOUNCE_MS <= 0) {
     await processInboundAiReply(args)
     return
   }
 
-  const existing = pendingDebounce.get(conversationId)
-  if (existing) {
-    clearTimeout(existing.timer)
+  const db = supabaseAdmin()
+  const batchId = await enqueueAiInboundBatch(db, args)
+  if (!batchId) {
+    // Durable queue unavailable (e.g. migration not applied yet). Fall
+    // back to inline processing so replies never silently stop.
+    await processInboundAiReply(args)
+    return
   }
 
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(async () => {
-      pendingDebounce.delete(conversationId)
-      try {
-        await processInboundAiReply(args)
-      } finally {
-        resolve()
-      }
-    }, DEBOUNCE_MS)
-
-    pendingDebounce.set(conversationId, { timer, args })
-  })
+  scheduleLocalBatchProcessing(batchId)
 }
 
-async function processInboundAiReply(args: DispatchArgs): Promise<void> {
+function scheduleLocalBatchProcessing(
+  batchId: string,
+  delayMs = AI_BATCH_DEBOUNCE_MS + 50,
+): void {
+  const existing = localBatchTimers.get(batchId)
+  if (existing) clearTimeout(existing)
+  const timer = setTimeout(() => {
+    localBatchTimers.delete(batchId)
+    void processAiInboundBatch(batchId)
+  }, Math.max(50, delayMs))
+  // Don't keep the Node process alive solely for this timer.
+  if (typeof timer.unref === 'function') timer.unref()
+  localBatchTimers.set(batchId, timer)
+}
+
+/**
+ * Worker entry point. Claims a due batch atomically and processes it.
+ * Safe to call from multiple replicas / a cron endpoint: only one caller
+ * wins the claim, and a cancelled batch is never sent.
+ */
+export async function processAiInboundBatch(
+  batchId: string,
+): Promise<AiReplyOutcome> {
+  const db = supabaseAdmin()
+  const batch = await getAiInboundBatch(db, batchId)
+  if (!batch || batch.status !== 'pending') return 'skipped'
+
+  const claimed = await claimAiInboundBatch(db, batchId)
+  if (!claimed) return 'skipped'
+
+  let outcome: AiReplyOutcome = 'failed'
+  try {
+    outcome = await processInboundAiReply(
+      {
+        accountId: batch.account_id,
+        conversationId: batch.conversation_id,
+        contactId: batch.contact_id ?? '',
+        configOwnerUserId: batch.config_owner_user_id ?? batch.account_id,
+        inboundMessageId: batch.eligible_message_ids[0],
+      },
+      batchId,
+    )
+  } catch (err) {
+    console.error('[ai auto-reply] batch processing failed:', err)
+  }
+
+  await finishAiInboundBatch(db, batchId, {
+    status:
+      outcome === 'sent'
+        ? 'sent'
+        : outcome === 'cancelled'
+          ? 'cancelled'
+          : 'failed',
+    error: outcome === 'failed' ? 'reply_not_sent' : null,
+  })
+
+  return outcome
+}
+
+async function processInboundAiReply(
+  args: DispatchArgs,
+  batchId?: string,
+): Promise<AiReplyOutcome> {
   const {
     accountId,
     conversationId,
@@ -91,7 +148,8 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
     const db = supabaseAdmin()
 
     const config = await loadAiConfig(db, accountId)
-    if (!config || !config.autoReplyEnabled) return
+    if (batchId && !(await isAiBatchActive(db, batchId))) return 'cancelled'
+    if (!config || !config.autoReplyEnabled) return 'skipped'
 
     // Deterministic, user-configured responders win over the LLM
     const { data: autoResponders } = await db
@@ -101,15 +159,15 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       .eq('is_active', true)
       .in('trigger_type', ['new_message_received', 'keyword_match'])
       .limit(1)
-    if (autoResponders && autoResponders.length > 0) return
+    if (autoResponders && autoResponders.length > 0) return 'skipped'
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
-      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count, channel_id, channel_type')
+      .select('assigned_agent_id, ai_autoreply_disabled, ai_paused_at, ai_reply_count, channel_id, channel_type')
       .eq('id', conversationId)
       .maybeSingle()
-    if (convErr || !conv) return
-    if (conv.ai_autoreply_disabled) return // handed off / turned off
+    if (convErr || !conv) return 'skipped'
+    if (conv.ai_autoreply_disabled || conv.ai_paused_at) return 'cancelled' // handed off / paused / turned off
 
     const { data: contact } = await db
       .from('contacts')
@@ -118,7 +176,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       .maybeSingle()
 
     const messages = await buildConversationContext(db, conversationId)
-    if (messages.length === 0) return
+    if (messages.length === 0) return 'skipped'
 
     // An explicit request for a human always hands the conversation off,
     // even when the channel is running an AI agent.
@@ -132,7 +190,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
         ai_handoff_summary: 'Cliente solicitou atendimento humano.',
         ...(channel?.human_fallback_user_id ? { assigned_agent_id: channel.human_fallback_user_id } : {}),
       }).eq('id', conversationId).eq('account_id', accountId)
-      return
+      return 'handoff'
     }
 
     // Throttle against rate limits
@@ -144,7 +202,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       console.warn(
         `[ai auto-reply] account ${accountId} hit the per-account rate limit — skipping this inbound.`,
       )
-      return
+      return 'skipped'
     }
 
     // Check if an AI agent is bound specifically to this WhatsApp instance / channel / omnichannel
@@ -267,7 +325,7 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
     // Round-robin assignment is also used for inbound conversations before
     // the AI dispatcher runs. It must not suppress an agent explicitly bound
     // to this WhatsApp channel, while a human-owned conversation still wins.
-    if (conv.assigned_agent_id && !channelBoundAgent) return
+    if (conv.assigned_agent_id && !channelBoundAgent) return 'skipped'
 
     if (inboundMessageId || contact?.phone) {
       await showTypingIndicator(db, accountId, conversationId, contact?.phone, inboundMessageId)
@@ -412,8 +470,13 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
         update.assigned_agent_id = config.handoffAgentId
       }
       await db.from('conversations').update(update).eq('id', conversationId)
-      return
+      return 'handoff'
     }
+
+    // A human may have replied while the model was generating. Re-check
+    // authorization right before consuming a reply slot; a cancelled
+    // batch must never send.
+    if (batchId && !(await isAiBatchActive(db, batchId))) return 'cancelled'
 
     const { data: claimed, error: claimErr } = await db.rpc(
       'claim_ai_reply_slot_unlimited',
@@ -421,9 +484,9 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
     )
     if (claimErr) {
       console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
-      return
+      return 'failed'
     }
-    if (claimed !== true) return
+    if (claimed !== true) return 'skipped'
 
     const { data: voiceConfig } = await db.from('voicebox_configs').select('enabled, default_voice_id, default_speed, fallback_to_text, max_chars').eq('account_id', accountId).maybeSingle()
     const voiceMode = activeAgentPreset?.voice_enabled ? (activeAgentPreset.voice_reply_mode || 'voice') : 'text'
@@ -465,11 +528,17 @@ async function processInboundAiReply(args: DispatchArgs): Promise<void> {
       await new Promise((res) => setTimeout(res, typingWaitMs))
     }
 
+    // Final authorization gate: a human reply during generation or the
+    // typing delay cancels the pending automatic send.
+    if (batchId && !(await isAiBatchActive(db, batchId))) return 'cancelled'
+
     if (!voiceSent || voiceMode === 'text_and_voice') {
       await engineSendText({ accountId, userId: configOwnerUserId, conversationId, contactId, text, aiGenerated: true })
     }
+    return 'sent'
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
+    return 'failed'
   }
 }
 

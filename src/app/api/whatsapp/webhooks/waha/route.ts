@@ -22,6 +22,7 @@ import {
 import { classifyConversationAndTagContact } from '@/lib/ai/contact-classification';
 import { dispatchN8nEvent } from '@/lib/n8n/dispatch';
 import { resolveNextRoundRobinAgent } from '@/lib/routing/round-robin';
+import { pauseAiOnHumanSend } from '@/lib/inbox/ai-control';
 
 function db() {
   return createClient(
@@ -743,6 +744,22 @@ export async function POST(request: NextRequest) {
       const stableMessageId = typeof message.id === 'string' && message.id.trim()
         ? message.id
         : null;
+
+      // A fromMe message that is not already in our database is a human
+      // reply sent from the phone itself. Echoes of messages our own
+      // integration sent already exist (or are persisted by the send
+      // API) and must NOT pause the bot.
+      let outboundAlreadyPersisted = false;
+      if (isOutboundFromPhone && externalMessageId) {
+        const { data: priorOutbound } = await client
+          .from('messages')
+          .select('id')
+          .eq('conversation_id', conversationId)
+          .eq('message_id', externalMessageId)
+          .limit(1)
+          .maybeSingle();
+        outboundAlreadyPersisted = Boolean(priorOutbound?.id);
+      }
       // Only the delivery that inserts this message can emit message.received.
       const shouldDeduplicate = isDirectInbound && stableMessageId !== null;
       let { data: insertedRows, error: messageError } = shouldDeduplicate
@@ -829,6 +846,18 @@ export async function POST(request: NextRequest) {
             updated_at: nowIso,
           })
           .eq('id', conversationId);
+      }
+
+      // Human reply sent from the phone (not an echo of an integration
+      // send) pauses AI and cancels queued automatic replies.
+      if (isOutboundFromPhone && !isGroup && !outboundAlreadyPersisted) {
+        await pauseAiOnHumanSend(client, {
+          accountId: channel.account_id,
+          conversationId,
+          actorUserId: null,
+          source: 'phone',
+          reason: 'Mensagem enviada pelo celular',
+        });
       }
 
       // Trigger cadence stop-on-reply (best-effort, inbound only)

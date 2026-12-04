@@ -29,6 +29,10 @@ import { dispatchInboundToEngine } from '@/lib/engine/inbound'
 import { transcribeAudio } from '@/lib/voice/voicebox-client'
 import { classifyConversationAndTagContact } from '@/lib/ai/contact-classification'
 import { normalizeBrazilianWhatsappPhone } from '@/lib/whatsapp/phone-utils'
+import {
+  normalizeAttribution,
+  recordAttributionTouch,
+} from '@/lib/attribution'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -770,6 +774,51 @@ async function processMessage(
   // Reactions short-circuit here — they aren't messages. We never insert
   // into `messages`, never bump unread_count, never update last_message_text.
   // Done before parseMessageContent so the media-URL fetch is skipped.
+  // Capture WhatsApp Click-to-WhatsApp ad referral metadata through the
+  // official payload only. Recorded with the contact/conversation so the
+  // lead's origin is visible in the CRM immediately.
+  const referral = (
+    message as unknown as {
+      referral?: {
+        source_url?: string
+        source_id?: string
+        source_type?: string
+        headline?: string
+        body?: string
+        ctwa_clid?: string
+      }
+    }
+  ).referral
+  if (referral) {
+    try {
+      const attribution = normalizeAttribution({
+        source: 'meta_ads',
+        medium: 'paid',
+        campaign: null,
+        content: referral.headline || referral.body || null,
+        term: referral.source_type || null,
+        clickId: referral.ctwa_clid || null,
+        adId: referral.source_id || null,
+        landingUrl: referral.source_url || null,
+      })
+      await recordAttributionTouch(supabaseAdmin(), {
+        accountId,
+        contactId: contactRecord.id,
+        conversationId: conversation.id,
+        provider: 'meta',
+        attribution,
+        metadata: { referral },
+      })
+    } catch (attributionErr) {
+      console.warn(
+        '[webhook] referral attribution failed:',
+        attributionErr instanceof Error
+          ? attributionErr.message
+          : attributionErr,
+      )
+    }
+  }
+
   if (message.type === 'reaction') {
     await handleReaction(message, conversation.id, contactRecord.id)
     return

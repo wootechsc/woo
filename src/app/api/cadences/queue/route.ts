@@ -99,6 +99,55 @@ export async function POST(request: Request) {
         continue;
       }
 
+      // Human-review steps must never auto-send. Persist a draft for the
+      // Inbox and advance the enrollment without counting a send.
+      if ((currentStep as CadenceStep & { requires_human_review?: boolean }).requires_human_review) {
+        const { createFollowupDraft } = await import('@/lib/cadences/followup-draft');
+        let conversationId: string | null = null;
+        if (enr.contact_id) {
+          const { data: conv } = await supabase
+            .from('conversations')
+            .select('id')
+            .eq('account_id', enr.account_id)
+            .eq('contact_id', enr.contact_id)
+            .order('created_at', { ascending: true })
+            .limit(1)
+            .maybeSingle();
+          conversationId = conv?.id ?? null;
+        }
+        try {
+          await createFollowupDraft(supabase, {
+            accountId: enr.account_id,
+            enrollmentId: enr.id,
+            conversationId,
+            useAi: Boolean(currentStep.ai_personalize),
+          });
+        } catch (draftErr) {
+          console.warn('[cadence-queue] draft creation failed:', draftErr);
+        }
+
+        const nextIdx = steps.findIndex((s) => s.step_order === currentStep.step_order) + 1;
+        const reviewNext = steps[nextIdx];
+        if (reviewNext) {
+          const nextTime = calculateNextStepTime(now, reviewNext.delay_days, reviewNext.delay_hours, cadence.settings);
+          await supabase
+            .from('cadence_enrollments')
+            .update({
+              current_step_order: reviewNext.step_order,
+              next_step_at: nextTime.toISOString(),
+              updated_at: now.toISOString(),
+            })
+            .eq('id', enr.id);
+        } else {
+          await supabase
+            .from('cadence_enrollments')
+            .update({ status: 'completed', updated_at: now.toISOString() })
+            .eq('id', enr.id);
+        }
+        processedCount++;
+        continue;
+      }
+
       // Prepare lead context
       const lead = enr.prospecting_leads;
       const company = lead?.companies;

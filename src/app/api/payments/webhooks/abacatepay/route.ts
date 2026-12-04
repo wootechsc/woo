@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { normalizeBillingWebhook } from '@/lib/payments/abacatepay';
 import { resumeFlowRunAfterPayment } from '@/lib/flows/payment-resume';
 import { constantTimeEqual } from '@/lib/security/constant-time';
+import { markOrderPaid } from '@/lib/commerce';
+import { recordAttributionRevenue } from '@/lib/attribution';
 
 const MAX_WEBHOOK_BYTES = 1_048_576;
 
@@ -80,6 +82,43 @@ export async function POST(request: Request) {
 
   if (status === 'PAID' && updated?.length && payment.flow_run_id) {
     await resumeFlowRunAfterPayment(db, payment);
+  }
+
+  if (status === 'PAID' && updated?.length) {
+    const occurredAt = payment.paid_at ?? new Date().toISOString();
+    const providerEventId =
+      event.eventId ??
+      `abacatepay:${event.billingId}:${occurredAt}`;
+
+    const orderId =
+      (payment.metadata as Record<string, string> | null)?.order_id ??
+      event.metadata.order_id ??
+      null;
+
+    if (orderId) {
+      const result = await markOrderPaid(db, {
+        orderId,
+        providerEventId,
+        providerPaymentId: event.billingId,
+        amountCents: payment.amount_cents,
+        occurredAt,
+      });
+      if (!result.order) {
+        console.warn('[abacatepay/webhook] pedido do pagamento não encontrado:', orderId);
+      }
+    } else {
+      await recordAttributionRevenue(db, {
+        accountId: payment.account_id,
+        contactId: payment.contact_id ?? null,
+        paymentId: payment.id,
+        provider: 'abacatepay',
+        providerEventId,
+        providerPaymentId: event.billingId,
+        amountCents: payment.amount_cents,
+        currency: payment.currency ?? 'BRL',
+        occurredAt,
+      });
+    }
   }
 
   return NextResponse.json({ ok: true });

@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { computeAvailableSlots } from '@/lib/scheduling/slots';
+import {
+  loadGoogleBusyForDate,
+  mergeBusyIntervals,
+} from '@/lib/scheduling/google-availability';
 
 export async function GET(request: Request) {
   try {
@@ -74,6 +78,25 @@ export async function GET(request: Request) {
       })
       .map((st) => st.id);
 
+    const google = await loadGoogleBusyForDate(
+      ctx.supabase,
+      ctx.accountId,
+      eligibleStaffIds,
+      date,
+    );
+
+    const requireGoogle = rules.require_google_calendar === true;
+    if (requireGoogle && google.hasError) {
+      return NextResponse.json(
+        {
+          error:
+            'A disponibilidade do Google Calendar está temporariamente indisponível. Tente novamente em instantes.',
+          code: 'GOOGLE_AVAILABILITY_UNAVAILABLE',
+        },
+        { status: 503 },
+      );
+    }
+
     const slots = computeAvailableSlots({
       date,
       durationMinutes,
@@ -81,14 +104,21 @@ export async function GET(request: Request) {
       slotIntervalMinutes: Number(rules.slot_interval_minutes ?? 30),
       minAdvanceHours: Number(rules.min_advance_hours ?? 0),
       availability: availabilityRes.data ?? [],
-      busyMeetings: meetingsRes.data ?? [],
+      busyMeetings: mergeBusyIntervals(
+        meetingsRes.data ?? [],
+        google.intervals,
+      ),
       candidateStaffIds: eligibleStaffIds,
       requestedStaffId: staffId,
       candidateResourceIds: (resourcesRes.data ?? []).map((r) => r.id),
       requiresResource,
     });
 
-    return NextResponse.json({ date, slots });
+    return NextResponse.json({
+      date,
+      slots,
+      google_unavailable: google.hasError,
+    });
   } catch (error) {
     return toErrorResponse(error);
   }

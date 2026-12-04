@@ -165,39 +165,68 @@ export async function POST(request: Request) {
       }
     }
 
-    const { data: created, error } = await ctx.supabase
+    const { data: createdId, error } = await ctx.supabase.rpc(
+      'book_scheduling_meeting',
+      {
+        p_account_id: ctx.accountId,
+        p_assigned_user_id: ctx.userId,
+        p_contact_id: contactId,
+        p_service_id: serviceId,
+        p_staff_id: staffId,
+        p_resource_id: resourceId,
+        p_title: title,
+        p_start: start.toISOString(),
+        p_end: end.toISOString(),
+        p_status: status,
+        p_source: source,
+        p_price: price,
+        p_client_name: clientName,
+        p_client_phone: clientPhone,
+        p_notes: notes,
+        p_custom_data: customData,
+        p_meeting_url: meetingUrl,
+      }
+    );
+
+    if (error) {
+      const taken = /slot_taken/i.test(error.message ?? '');
+      return NextResponse.json(
+        {
+          error: taken
+            ? 'Este horário acabou de ser ocupado por outro usuário. Escolha outro.'
+            : error.message,
+          conflict: taken,
+        },
+        { status: taken ? 409 : 400 }
+      );
+    }
+
+    const { data: created } = await ctx.supabase
       .from('meetings')
-      .insert({
-        account_id: ctx.accountId,
-        assigned_user_id: ctx.userId,
-        contact_id: contactId,
-        service_id: serviceId,
-        staff_id: staffId,
-        resource_id: resourceId,
-        title,
-        scheduled_start: start.toISOString(),
-        scheduled_end: end.toISOString(),
-        status,
-        source,
-        price,
-        client_name: clientName,
-        client_phone: clientPhone,
-        meeting_url: meetingUrl,
-        notes,
-        custom_data: customData,
-        provider: 'internal',
-      })
       .select(
         '*, contacts(id, name, phone, email), scheduling_services(id, name, color, duration_minutes, price), scheduling_staff(id, name, color, role), scheduling_resources(id, name, color, resource_type)'
       )
+      .eq('id', createdId)
+      .eq('account_id', ctx.accountId)
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    // Best-effort external sync; a Google outage never fails the booking.
+    let googleSync: { synced: boolean; error?: string } | null = null;
+    try {
+      const { syncMeetingToGoogle } = await import(
+        '@/lib/scheduling/google-sync'
+      );
+      googleSync = await syncMeetingToGoogle(ctx.supabase, {
+        accountId: ctx.accountId,
+        meetingId: createdId,
+        createMeet: Boolean(body.createMeet),
+      });
+    } catch (syncErr) {
+      console.warn('[scheduling] google sync skipped:', syncErr);
     }
 
     return NextResponse.json(
-      { success: true, appointment: created },
+      { success: true, appointment: created, google_sync: googleSync },
       { status: 201 }
     );
   } catch (error) {
