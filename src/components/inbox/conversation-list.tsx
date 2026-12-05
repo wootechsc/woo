@@ -328,7 +328,10 @@ export function ConversationList({
       const res = await fetch("/api/whatsapp/sync", { method: "POST" });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || "Erro ao sincronizar conversas");
+        const detail = Array.isArray(json.details) && json.details.length > 0
+          ? ` (${json.details[0]})`
+          : "";
+        throw new Error((json.error || "Erro ao sincronizar conversas") + detail);
       }
       toast.success(
         json.synced

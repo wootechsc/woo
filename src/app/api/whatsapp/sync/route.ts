@@ -23,6 +23,7 @@ interface SyncChatItem {
   id: string;
   name?: string;
   pushName?: string;
+  pushname?: string;
   picture?: string;
   isGroup?: boolean;
   lastMessage?: {
@@ -49,6 +50,30 @@ interface SyncChatItem {
       };
     };
   };
+}
+
+function asArray<T>(value: unknown, nestedKeys: string[] = ['data', 'items', 'results', 'chats', 'groups', 'contacts', 'lids']): T[] {
+  if (Array.isArray(value)) return value as T[];
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key of nestedKeys) {
+      if (Array.isArray(record[key])) return record[key] as T[];
+    }
+  }
+  return [];
+}
+
+function normalizeJidString(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number') return String(raw);
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj._serialized === 'string') return obj._serialized.trim();
+    if (typeof obj.jid === 'string') return obj.jid.trim();
+    if (typeof obj.id === 'string') return obj.id.trim();
+    if (obj.id && typeof obj.id === 'object') return normalizeJidString(obj.id);
+  }
+  return '';
 }
 
 function resolveSyncMessageText(entry: Record<string, any>): string | null {
@@ -183,9 +208,15 @@ export async function POST(_request: NextRequest) {
           });
         }
 
+        let chatsFetchError: string | null = null;
         // Load chats, overview (contains names + lastMessage), groups, contacts, and LID mappings in parallel.
-        const [chats, overviewChats, wahaGroups, wahaContacts, wahaLids] = await Promise.all([
-          wahaSessions.getChats(sessionName).catch(() => []),
+        const [chatsRaw, overviewChatsRaw, wahaGroupsRaw, wahaContactsRaw, wahaLidsRaw] = await Promise.all([
+          wahaSessions.getChats(sessionName).catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            chatsFetchError = msg;
+            console.warn(`[WhatsApp Sync] getChats failed for ${sessionName}:`, msg);
+            return [];
+          }),
           typeof wahaSessions.getChatsOverview === 'function'
             ? wahaSessions.getChatsOverview(sessionName, 100).catch(() => [])
             : Promise.resolve([]),
@@ -200,22 +231,31 @@ export async function POST(_request: NextRequest) {
             : Promise.resolve([]),
         ]);
 
+        const chats = asArray<SyncChatItem>(chatsRaw);
+        const overviewChats = asArray<SyncChatItem>(overviewChatsRaw);
+        const wahaGroups = asArray<{ id?: unknown; subject?: unknown; name?: unknown; picture?: unknown }>(wahaGroupsRaw);
+        const wahaContacts = asArray<{ id?: unknown; name?: unknown; pushname?: unknown; pushName?: unknown; shortName?: unknown; number?: unknown }>(wahaContactsRaw);
+        const wahaLids = asArray<{ lid?: unknown; pn?: unknown }>(wahaLidsRaw);
+
         console.info('[WhatsApp Sync] WAHA chats loaded', {
           session: sessionName,
           channelId: channel.id,
-          count: Array.isArray(chats) ? chats.length : 0,
-          overviewCount: Array.isArray(overviewChats) ? overviewChats.length : 0,
-          contactsCount: Array.isArray(wahaContacts) ? wahaContacts.length : 0,
-          lidsCount: Array.isArray(wahaLids) ? wahaLids.length : 0,
+          count: chats.length,
+          overviewCount: overviewChats.length,
+          groupsCount: wahaGroups.length,
+          contactsCount: wahaContacts.length,
+          lidsCount: wahaLids.length,
         });
 
         // Build LID -> normalized phone map from WAHA's bulk LID endpoint.
         const lidToPhone = new Map<string, string>();
-        for (const entry of wahaLids || []) {
-          if (!entry?.lid || !entry?.pn) continue;
-          const normalizedPn = extractNormalizedPhone(entry.pn);
+        for (const entry of wahaLids) {
+          const rawLid = normalizeJidString(entry?.lid);
+          const rawPn = normalizeJidString(entry?.pn);
+          if (!rawLid || !rawPn) continue;
+          const normalizedPn = extractNormalizedPhone(rawPn);
           if (!normalizedPn) continue;
-          const lidKey = entry.lid.trim().toLowerCase();
+          const lidKey = rawLid.toLowerCase();
           lidToPhone.set(lidKey, normalizedPn);
           const lidDigits = lidKey.split('@')[0].split(':')[0].replace(/\D/g, '');
           if (lidDigits) lidToPhone.set(lidDigits, normalizedPn);
@@ -223,11 +263,12 @@ export async function POST(_request: NextRequest) {
 
         // Build contact key -> real pushName map from WAHA's contacts store.
         const contactNameByKey = new Map<string, string>();
-        const registerContactName = (rawKey: string | undefined, name: string | null) => {
-          if (!rawKey || !name) return;
-          const key = rawKey.trim().toLowerCase();
+        const registerContactName = (rawKey: unknown, name: string | null) => {
+          const safeKey = normalizeJidString(rawKey);
+          if (!safeKey || !name) return;
+          const key = safeKey.toLowerCase();
           if (key && !contactNameByKey.has(key)) contactNameByKey.set(key, name);
-          const normalized = extractNormalizedPhone(rawKey);
+          const normalized = extractNormalizedPhone(safeKey);
           if (normalized && !contactNameByKey.has(normalized)) {
             contactNameByKey.set(normalized, name);
           }
@@ -237,58 +278,78 @@ export async function POST(_request: NextRequest) {
           }
         };
 
-        for (const contact of wahaContacts || []) {
-          if (!contact?.id || isGroupJid(contact.id)) continue;
+        for (const contact of wahaContacts) {
+          const cId = normalizeJidString(contact?.id);
+          if (!cId || isGroupJid(cId)) continue;
           const bestName = pickPushName(
-            [contact.pushname, contact.pushName, contact.name, contact.shortName],
+            [
+              typeof contact.pushname === 'string' ? contact.pushname : null,
+              typeof contact.pushName === 'string' ? contact.pushName : null,
+              typeof contact.name === 'string' ? contact.name : null,
+              typeof contact.shortName === 'string' ? contact.shortName : null,
+            ],
             blockedNames
           );
           if (!bestName) continue;
-          registerContactName(contact.id, bestName);
+          registerContactName(cId, bestName);
           if (contact.number) registerContactName(contact.number, bestName);
         }
 
         // Merge chats, overviewChats, and groups by ID so we keep pushName, subject, picture, and lastMessage.
         const chatMap = new Map<string, SyncChatItem>();
 
-        for (const c of overviewChats || []) {
-          if (!c?.id || c.id === 'status@broadcast' || c.id.endsWith('@newsletter')) continue;
-          chatMap.set(c.id, {
-            id: c.id,
-            name: c.name,
-            picture: c.picture,
-            isGroup: isGroupJid(c.id),
+        for (const c of overviewChats) {
+          const cid = normalizeJidString(c?.id);
+          if (!cid || cid === 'status@broadcast' || cid.endsWith('@newsletter')) continue;
+          chatMap.set(cid, {
+            id: cid,
+            name: typeof c.name === 'string' ? c.name : undefined,
+            picture: typeof c.picture === 'string' ? c.picture : undefined,
+            isGroup: isGroupJid(cid),
             lastMessage: c.lastMessage,
           });
         }
 
-        for (const c of chats || []) {
-          if (!c?.id || c.id === 'status@broadcast' || c.id.endsWith('@newsletter')) continue;
-          const existingItem = chatMap.get(c.id);
-          chatMap.set(c.id, {
-            id: c.id,
-            name: existingItem?.name || c.name,
-            pushName: c.pushName || c.pushname || existingItem?.pushName,
-            picture: existingItem?.picture || c.picture,
-            isGroup: Boolean(c.isGroup || isGroupJid(c.id) || existingItem?.isGroup),
+        for (const c of chats) {
+          const cid = normalizeJidString(c?.id);
+          if (!cid || cid === 'status@broadcast' || cid.endsWith('@newsletter')) continue;
+          const existingItem = chatMap.get(cid);
+          chatMap.set(cid, {
+            id: cid,
+            name: existingItem?.name || (typeof c.name === 'string' ? c.name : undefined),
+            pushName:
+              (typeof c.pushName === 'string' ? c.pushName : undefined) ||
+              (typeof c.pushname === 'string' ? c.pushname : undefined) ||
+              existingItem?.pushName,
+            picture: existingItem?.picture || (typeof c.picture === 'string' ? c.picture : undefined),
+            isGroup: Boolean(c.isGroup || isGroupJid(cid) || existingItem?.isGroup),
             lastMessage: existingItem?.lastMessage,
           });
         }
 
-        for (const g of wahaGroups || []) {
-          if (!g?.id) continue;
-          const existingItem = chatMap.get(g.id);
-          chatMap.set(g.id, {
-            id: g.id,
-            name: g.subject || g.name || existingItem?.name,
+        for (const g of wahaGroups) {
+          const gid = normalizeJidString(g?.id);
+          if (!gid) continue;
+          const existingItem = chatMap.get(gid);
+          const groupName =
+            (typeof g.subject === 'string' ? g.subject : undefined) ||
+            (typeof g.name === 'string' ? g.name : undefined) ||
+            existingItem?.name;
+          chatMap.set(gid, {
+            id: gid,
+            name: groupName,
             pushName: existingItem?.pushName,
-            picture: existingItem?.picture || g.picture,
+            picture: existingItem?.picture || (typeof g.picture === 'string' ? g.picture : undefined),
             isGroup: true,
             lastMessage: existingItem?.lastMessage,
           });
         }
 
         totalChats += chatMap.size;
+        if (chatMap.size === 0 && chatsFetchError) {
+          syncErrors.push(`${channel.name || sessionName}: ${String(chatsFetchError).slice(0, 180)}`);
+          continue;
+        }
         const nowIso = new Date().toISOString();
         let individualContactLookups = 0;
 
@@ -563,10 +624,11 @@ export async function POST(_request: NextRequest) {
           const importFrom = validFrom ?? (channel.import_from ? new Date(channel.import_from) : null);
           const importTo = validTo ?? (channel.import_to ? new Date(channel.import_to) : null);
           const historyLimit = importFrom || importTo ? 50 : 25;
-          const history =
+          const historyRaw =
             typeof wahaSessions.getChatMessages === 'function'
               ? await wahaSessions.getChatMessages(sessionName, item.id, historyLimit).catch(() => [])
               : [];
+          const history = asArray<NonNullable<SyncChatItem['lastMessage']>>(historyRaw, ['messages', 'data', 'items']);
           const recent = history.length ? history : lastMsg ? [lastMsg] : [];
           for (const entry of recent.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))) {
             const entryText = resolveSyncMessageText(entry as Record<string, any>);

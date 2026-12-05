@@ -201,5 +201,30 @@ describe('POST /api/whatsapp/sync', () => {
     expect(body.success).toBe(true);
     expect(body.synced).toBe(4);
   });
+
+  it('handles wrapped/object WAHA payloads and serialized object JIDs without crashing (502)', async () => {
+    const { wahaSessions } = await import('@/lib/whatsapp/providers/waha-provider');
+    vi.mocked(wahaSessions.getChats).mockResolvedValueOnce({
+      chats: [
+        { id: { _serialized: '554899991111@c.us' }, name: 'Objeto JID' },
+      ],
+    } as unknown as never);
+    vi.mocked(wahaSessions.getGroups).mockResolvedValueOnce({
+      groups: [
+        { id: { _serialized: '120363405489123766@g.us' }, subject: 'Grupo Objeto' },
+      ],
+    } as unknown as never);
+
+    const { POST } = await import('./route');
+    const req = new NextRequest('http://localhost:3000/api/whatsapp/sync', {
+      method: 'POST',
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.synced).toBeGreaterThanOrEqual(2);
+  });
 });
 
