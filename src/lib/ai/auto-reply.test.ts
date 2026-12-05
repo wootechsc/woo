@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   sendTypingIndicator: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
+    contact: null as Record<string, unknown> | null,
+    channelIgnoreGroups: true as boolean,
     channelAgent: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
     claim: true as boolean,
@@ -49,9 +51,26 @@ vi.mock('./admin-client', () => ({
         const chain = {
           select: () => chain,
           eq: () => chain,
-          maybeSingle: () => Promise.resolve({ data: h.state.channelAgent ? { ai_agent_id: 'agent-1' } : null, error: null }),
+          maybeSingle: () =>
+            Promise.resolve({
+              data: {
+                ai_agent_id: h.state.channelAgent ? 'agent-1' : null,
+                ignore_groups: h.state.channelIgnoreGroups,
+              },
+              error: null,
+            }),
         }
         return chain
+      }
+      if (table === 'contacts') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({ data: h.state.contact, error: null }),
+            }),
+          }),
+        }
       }
       if (table === 'ai_agent_presets') {
         const chain = {
@@ -118,6 +137,8 @@ beforeEach(() => {
     ai_reply_count: 0,
   }
   h.state.autoResponders = []
+  h.state.contact = null
+  h.state.channelIgnoreGroups = true
   h.state.channelAgent = null
   h.state.claim = true
   h.state.updatePayload = null
@@ -331,5 +352,59 @@ describe('dispatchInboundToAiReply — handoff', () => {
       ai_autoreply_disabled: true,
       assigned_agent_id: 'agent-7',
     })
+  })
+})
+
+describe('dispatchInboundToAiReply — group reply control', () => {
+  it('skips group messages when ignore_groups is true on channel or agent', async () => {
+    h.state.contact = { phone: '120363405489123766@g.us' }
+    h.state.conv = {
+      assigned_agent_id: null,
+      ai_autoreply_disabled: false,
+      ai_reply_count: 0,
+      channel_id: 'channel-1',
+    }
+    h.state.channelIgnoreGroups = true
+    h.state.channelAgent = {
+      name: 'Alex',
+      system_prompt: 'Atenda.',
+      is_active: true,
+      ignore_groups: false,
+    }
+
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+
+    h.state.channelIgnoreGroups = false
+    h.state.channelAgent = {
+      name: 'Alex',
+      system_prompt: 'Atenda.',
+      is_active: true,
+      ignore_groups: true,
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('replies to group messages when ignore_groups is false on both channel and agent', async () => {
+    h.state.contact = { phone: '120363405489123766@g.us' }
+    h.state.conv = {
+      assigned_agent_id: null,
+      ai_autoreply_disabled: false,
+      ai_reply_count: 0,
+      channel_id: 'channel-1',
+    }
+    h.state.channelIgnoreGroups = false
+    h.state.channelAgent = {
+      name: 'Alex',
+      system_prompt: 'Atenda.',
+      is_active: true,
+      ignore_groups: false,
+    }
+
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' }),
+    )
   })
 })

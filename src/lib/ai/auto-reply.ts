@@ -15,6 +15,7 @@ import {
 } from '@/lib/flows/meta-send'
 import { synthesizeSpeech } from '@/lib/voice/voicebox-client'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
+import { isGroupJid } from '@/lib/whatsapp/waha-identity'
 import { wahaProvider } from '@/lib/whatsapp/providers/waha-provider'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import {
@@ -230,17 +231,23 @@ async function processInboundAiReply(
         move_deal?: boolean
         schedule_meeting?: boolean
       }
+      ignore_groups?: boolean | null
     } | null = null
     let channelBoundAgent = false
+    let channelIgnoresGroups = true
 
     try {
       if (conv.channel_id) {
         // 1. Direct match on whatsapp_channels.ai_agent_id
         const { data: ch } = await db
           .from('whatsapp_channels')
-          .select('ai_agent_id')
+          .select('ai_agent_id, ignore_groups')
           .eq('id', conv.channel_id)
           .maybeSingle()
+
+        if (ch && (ch as { ignore_groups?: boolean | null }).ignore_groups === false) {
+          channelIgnoresGroups = false
+        }
 
         if (ch?.ai_agent_id) {
           const { data: linkedAgent } = await db
@@ -326,6 +333,16 @@ async function processInboundAiReply(
     // the AI dispatcher runs. It must not suppress an agent explicitly bound
     // to this WhatsApp channel, while a human-owned conversation still wins.
     if (conv.assigned_agent_id && !channelBoundAgent) return 'skipped'
+
+    // Respect per-instance and per-agent "Não responder dentro de grupos" setting.
+    if (isGroupJid(contact?.phone)) {
+      const agentIgnoresGroups = activeAgentPreset
+        ? activeAgentPreset.ignore_groups !== false
+        : false
+      if (channelIgnoresGroups || agentIgnoresGroups) {
+        return 'skipped'
+      }
+    }
 
     if (inboundMessageId || contact?.phone) {
       await showTypingIndicator(db, accountId, conversationId, contact?.phone, inboundMessageId)

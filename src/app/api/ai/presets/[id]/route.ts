@@ -46,6 +46,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     if (typeof body.is_active === 'boolean') {
       updates.is_active = body.is_active;
     }
+    if (typeof body.ignore_groups === 'boolean') {
+      updates.ignore_groups = body.ignore_groups;
+    }
     if (typeof body.is_favorite === 'boolean') {
       updates.is_favorite = body.is_favorite;
     }

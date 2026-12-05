@@ -10,6 +10,7 @@ type Instance = {
   name: string;
   sessionId: string;
   connectedPhone?: string | null;
+  profilePictureUrl?: string | null;
   waba_id?: string | null;
   status?: string;
   last_error?: string | null;
@@ -19,12 +20,13 @@ type Instance = {
   onboarding_completed?: boolean;
   business_hours_enabled?: boolean;
   ai_agent_id?: string | null;
+  ignore_groups?: boolean | null;
   import_from?: string | null;
   import_to?: string | null;
 };
 
 type Member = { user_id: string; full_name: string; email?: string | null; role: string };
-type Agent = { id: string; name: string; is_active?: boolean };
+type Agent = { id: string; name: string; is_active?: boolean; ignore_groups?: boolean | null };
 
 const statusLabel = (status?: string) => {
   const value = String(status || '').toUpperCase();
@@ -57,6 +59,13 @@ export default function ChannelsPage() {
   const [humanFallbackUserId, setHumanFallbackUserId] = useState('');
   const [agentId, setAgentId] = useState('');
   const [businessHoursEnabled, setBusinessHoursEnabled] = useState(false);
+  const [ignoreGroups, setIgnoreGroups] = useState(true);
+  const [settingsInstanceId, setSettingsInstanceId] = useState<string | null>(null);
+  const [settingsHumanId, setSettingsHumanId] = useState('');
+  const [settingsAgentId, setSettingsAgentId] = useState('');
+  const [settingsBusinessHours, setSettingsBusinessHours] = useState(false);
+  const [settingsIgnoreGroups, setSettingsIgnoreGroups] = useState(true);
+  const [brokenAvatarIds, setBrokenAvatarIds] = useState<Record<string, boolean>>({});
   const [importFrom, setImportFrom] = useState('');
   const [importTo, setImportTo] = useState('');
   const [periodInstanceId, setPeriodInstanceId] = useState<string | null>(null);
@@ -77,7 +86,7 @@ export default function ChannelsPage() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!instances.some((instance) => statusLabel(instance.status) === 'Conectado' && !instance.onboarding_completed)) return;
+    if (instances.length === 0) return;
     void Promise.all([
       fetch('/api/account/members', { cache: 'no-store' }).then((response) => response.json()),
       fetch('/api/ai/presets', { cache: 'no-store' }).then((response) => response.json()),
@@ -85,7 +94,7 @@ export default function ChannelsPage() {
       setMembers(Array.isArray(membersData.members) ? membersData.members : []);
       setAgents(Array.isArray(agentsData.saved) ? agentsData.saved : []);
     });
-  }, [instances]);
+  }, [instances.length]);
 
   useEffect(() => {
     const needsPolling = instances.some((inst) => {
@@ -198,6 +207,7 @@ export default function ChannelsPage() {
           humanFallbackUserId,
           agentId: agentId || null,
           businessHoursEnabled,
+          ignoreGroups,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -206,6 +216,45 @@ export default function ChannelsPage() {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível ativar o atendimento.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveInstanceSettings(
+    instance: Instance,
+    overrides?: { ignoreGroups?: boolean }
+  ) {
+    setLoading(true);
+    setError('');
+    try {
+      const payload = overrides
+        ? {
+            action: 'update_settings',
+            id: instance.id,
+            ignoreGroups: overrides.ignoreGroups,
+          }
+        : {
+            action: 'update_settings',
+            id: instance.id,
+            humanFallbackUserId: settingsHumanId || null,
+            agentId: settingsAgentId || null,
+            businessHoursEnabled: settingsBusinessHours,
+            ignoreGroups: settingsIgnoreGroups,
+          };
+      const response = await fetch('/api/whatsapp/instances', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Não foi possível salvar as configurações.');
+      }
+      if (!overrides) setSettingsInstanceId(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível salvar as configurações.');
     } finally {
       setLoading(false);
     }
@@ -270,6 +319,30 @@ export default function ChannelsPage() {
                   />
                 ) : (
                   <div className="flex h-56 flex-col items-center justify-center rounded border border-dashed px-4 text-center text-sm text-muted-foreground">
+                    {statusLabel(instance.status) === 'Conectado' && (
+                      <div className="mb-3">
+                        {instance.profilePictureUrl && !brokenAvatarIds[instance.id] ? (
+                          <img
+                            src={instance.profilePictureUrl}
+                            alt={`Foto do perfil ${instance.me?.pushName || instance.name}`}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenAvatarIds((prev) => ({
+                                ...prev,
+                                [instance.id]: true,
+                              }))
+                            }
+                            className="size-20 rounded-full border-2 border-emerald-500/40 object-cover shadow-sm"
+                          />
+                        ) : (
+                          <div className="flex size-20 items-center justify-center rounded-full border-2 border-emerald-500/30 bg-emerald-500/10 text-2xl font-semibold text-emerald-700 dark:text-emerald-300">
+                            {(instance.me?.pushName || instance.name || 'W')
+                              .charAt(0)
+                              .toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <span>
                       {statusLabel(instance.status) === 'Conectado'
                         ? 'WhatsApp conectado'
@@ -304,11 +377,125 @@ export default function ChannelsPage() {
                           <option value="">Sem agente de IA por enquanto</option>
                           {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
                         </select>
+                        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ignoreGroups} onChange={(event) => setIgnoreGroups(event.target.checked)} /> Não responder dentro de grupos</label>
                         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={businessHoursEnabled} onChange={(event) => setBusinessHoursEnabled(event.target.checked)} /> Usar horário de atendimento padrão</label>
                         <Button className="w-full" onClick={() => void completeOnboarding(instance)} disabled={loading || !humanFallbackUserId}>Ativar atendimento</Button>
                       </>
                     ) : (
-                      <Button size="sm" onClick={() => { setOnboardingId(instance.id); setHumanFallbackUserId(''); setAgentId(''); }}>Configurar agora</Button>
+                      <Button size="sm" onClick={() => { setOnboardingId(instance.id); setHumanFallbackUserId(''); setAgentId(''); setIgnoreGroups(instance.ignore_groups !== false); }}>Configurar agora</Button>
+                    )}
+                  </div>
+                )}
+                {instance.onboarding_completed && (
+                  <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium">Atendimento e Agente de IA</p>
+                        <p className="text-xs text-muted-foreground">
+                          Agente:{' '}
+                          <span className="font-medium text-foreground">
+                            {agents.find((a) => a.id === instance.ai_agent_id)?.name || 'Nenhum exclusivo (usa global/humano)'}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={instance.ignore_groups !== false}
+                        disabled={loading}
+                        onChange={(event) =>
+                          void saveInstanceSettings(instance, {
+                            ignoreGroups: event.target.checked,
+                          })
+                        }
+                      />
+                      Não responder dentro de grupos
+                    </label>
+                    {instance.ignore_groups === false &&
+                      instance.ai_agent_id &&
+                      agents.find((a) => a.id === instance.ai_agent_id)?.ignore_groups !== false && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                          O agente selecionado também tem &quot;Não responder dentro de grupos&quot; ativo em Agentes.
+                        </p>
+                      )}
+                    {settingsInstanceId === instance.id ? (
+                      <div className="space-y-2 pt-1">
+                        <label className="block text-xs font-medium">Atendente humano</label>
+                        <select
+                          className="w-full rounded-md border bg-background p-2 text-sm"
+                          value={settingsHumanId}
+                          onChange={(event) => setSettingsHumanId(event.target.value)}
+                        >
+                          <option value="">Sem atendente fixo (fila/rodízio)</option>
+                          {members
+                            .filter((member) => member.role !== 'viewer')
+                            .map((member) => (
+                              <option key={member.user_id} value={member.user_id}>
+                                {member.full_name || member.email || 'Membro da equipe'}
+                              </option>
+                            ))}
+                        </select>
+                        <label className="block text-xs font-medium">Agente de IA</label>
+                        <select
+                          className="w-full rounded-md border bg-background p-2 text-sm"
+                          value={settingsAgentId}
+                          onChange={(event) => setSettingsAgentId(event.target.value)}
+                        >
+                          <option value="">Sem agente de IA exclusivo</option>
+                          {agents.map((agent) => (
+                            <option key={agent.id} value={agent.id}>
+                              {agent.name}
+                            </option>
+                          ))}
+                        </select>
+                        <label className="flex items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={settingsIgnoreGroups}
+                            onChange={(event) => setSettingsIgnoreGroups(event.target.checked)}
+                          />
+                          Não responder dentro de grupos
+                        </label>
+                        <label className="flex items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={settingsBusinessHours}
+                            onChange={(event) => setSettingsBusinessHours(event.target.checked)}
+                          />
+                          Usar horário de atendimento padrão
+                        </label>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() => void saveInstanceSettings(instance)}
+                            disabled={loading}
+                          >
+                            Salvar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setSettingsInstanceId(null)}
+                          >
+                            Cancelar
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSettingsInstanceId(instance.id);
+                          setSettingsHumanId(instance.human_fallback_user_id || '');
+                          setSettingsAgentId(instance.ai_agent_id || '');
+                          setSettingsBusinessHours(Boolean(instance.business_hours_enabled));
+                          setSettingsIgnoreGroups(instance.ignore_groups !== false);
+                        }}
+                      >
+                        Configurar atendimento
+                      </Button>
                     )}
                   </div>
                 )}

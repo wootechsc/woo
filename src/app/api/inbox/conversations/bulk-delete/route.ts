@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { chunk, fetchAllPages } from '@/lib/supabase/paged-query';
 
 const DELETE_CHUNK_SIZE = 50;
+const LOOKUP_CHUNK_SIZE = 100;
 
 export async function POST(request: Request) {
   try {
@@ -10,6 +12,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => null)) as {
       conversationIds?: string[];
       deleteAll?: boolean;
+      channelId?: string;
     } | null;
 
     if (!body) {
@@ -17,6 +20,10 @@ export async function POST(request: Request) {
     }
 
     const deleteAll = body.deleteAll === true;
+    const channelId =
+      typeof body.channelId === 'string' && body.channelId.trim() && body.channelId !== 'all'
+        ? body.channelId.trim()
+        : null;
     const conversationIds = Array.isArray(body.conversationIds)
       ? Array.from(
           new Set(body.conversationIds.map((id) => String(id).trim()).filter(Boolean))
@@ -43,67 +50,57 @@ export async function POST(request: Request) {
 
     let targetIds: string[] = [];
 
-    if (deleteAll) {
-      if (conversationIds.length > 0) {
+    if (conversationIds.length > 0) {
+      for (const idChunk of chunk(conversationIds, LOOKUP_CHUNK_SIZE)) {
         if (isMegaAdmin) {
           const { data: found, error: listErr } = await db
             .from('conversations')
             .select('id')
-            .in('id', conversationIds);
+            .in('id', idChunk);
           if (listErr) {
             return NextResponse.json({ error: listErr.message }, { status: 400 });
           }
-          targetIds = (found || []).map((r) => String(r.id));
+          for (const r of found || []) targetIds.push(String(r.id));
         } else {
           const { data: owned, error: listErr } = await db
             .from('conversations')
             .select('id')
             .eq('account_id', ctx.accountId)
-            .in('id', conversationIds);
+            .in('id', idChunk);
           if (listErr) {
             return NextResponse.json({ error: listErr.message }, { status: 400 });
           }
-          targetIds = (owned || []).map((r) => String(r.id));
+          for (const r of owned || []) targetIds.push(String(r.id));
         }
-      } else {
-        // Accidental data loss prevention: deleting ALL conversations in an account requires admin/owner or mega_admin
-        if (ctx.role !== 'admin' && ctx.role !== 'owner' && !isMegaAdmin) {
-          return NextResponse.json(
-            { error: 'Apenas administradores podem excluir todas as conversas da conta.' },
-            { status: 403 }
-          );
-        }
-
-        const query = db
-          .from('conversations')
-          .select('id')
-          .eq('account_id', ctx.accountId);
-        const { data: convRows, error: listErr } = await query;
-        if (listErr) {
-          return NextResponse.json({ error: listErr.message }, { status: 400 });
-        }
-        targetIds = (convRows || []).map((r) => String(r.id));
       }
-    } else {
-      if (isMegaAdmin) {
-        const { data: found, error: listErr } = await db
-          .from('conversations')
-          .select('id')
-          .in('id', conversationIds);
-        if (listErr) {
-          return NextResponse.json({ error: listErr.message }, { status: 400 });
-        }
-        targetIds = (found || []).map((r) => String(r.id));
-      } else {
-        const { data: owned, error: listErr } = await db
-          .from('conversations')
-          .select('id')
-          .eq('account_id', ctx.accountId)
-          .in('id', conversationIds);
-        if (listErr) {
-          return NextResponse.json({ error: listErr.message }, { status: 400 });
-        }
-        targetIds = (owned || []).map((r) => String(r.id));
+    } else if (deleteAll) {
+      // Accidental data loss prevention: deleting ALL conversations in an account requires admin/owner or mega_admin
+      if (ctx.role !== 'admin' && ctx.role !== 'owner' && !isMegaAdmin) {
+        return NextResponse.json(
+          { error: 'Apenas administradores podem excluir todas as conversas da conta.' },
+          { status: 403 }
+        );
+      }
+
+      try {
+        const convRows = await fetchAllPages<{ id: string }>(async (from, to) => {
+          let query = db
+            .from('conversations')
+            .select('id')
+            .eq('account_id', ctx.accountId)
+            .order('id', { ascending: true })
+            .range(from, to);
+          if (channelId) {
+            query = query.eq('channel_id', channelId);
+          }
+          return await query;
+        });
+        targetIds = convRows.map((r) => String(r.id));
+      } catch (listErr) {
+        return NextResponse.json(
+          { error: listErr instanceof Error ? listErr.message : 'Erro ao listar conversas.' },
+          { status: 400 }
+        );
       }
     }
 

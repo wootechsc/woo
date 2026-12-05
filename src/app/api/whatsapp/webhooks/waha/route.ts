@@ -283,7 +283,7 @@ export async function POST(request: NextRequest) {
   const client = db();
   let { data: channel } = await client
     .from('whatsapp_channels')
-    .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id')
+    .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id,ignore_groups')
     .eq('provider', 'waha')
     .eq('phone_number_id', session)
     .maybeSingle();
@@ -294,7 +294,7 @@ export async function POST(request: NextRequest) {
   if (!channel && mePhoneDigits) {
     const { data: channelByPhone } = await client
       .from('whatsapp_channels')
-      .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id')
+      .select('id,account_id,user_id,name,waba_id,connection_state,human_fallback_user_id,ai_agent_id,ignore_groups')
       .eq('provider', 'waha')
       .eq('waba_id', mePhoneDigits)
       .maybeSingle();
@@ -888,7 +888,8 @@ export async function POST(request: NextRequest) {
         }).catch((err) => console.error('[woodesk-engine] WAHA inbound dispatch failed:', err));
 
         // Dispatch inbound message to Flows engine (official + non-official parity)
-        if (!isGroup) {
+        const channelIgnoresGroups = channel.ignore_groups !== false;
+        if (!isGroup || !channelIgnoresGroups) {
           const flowRes = await dispatchInboundToFlows({
             accountId: channel.account_id,
             userId: ownerUserId,

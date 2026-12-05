@@ -601,10 +601,10 @@ export function ConversationList({
                 });
               }}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors",
+                "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
                 selectionMode
-                  ? "bg-primary/15 text-primary font-medium"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  ? "border-primary/40 bg-primary/15 text-primary font-medium"
+                  : "border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
               title="Selecionar conversas para exclusão em massa"
             >
@@ -617,6 +617,23 @@ export function ConversationList({
         {selectionMode && onDeleteConversations && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs">
             <div className="flex items-center gap-2">
+              <Checkbox
+                checked={
+                  filtered.length > 0 && filtered.every((c) => selectedIds.has(c.id))
+                }
+                indeterminate={
+                  filtered.some((c) => selectedIds.has(c.id)) &&
+                  !filtered.every((c) => selectedIds.has(c.id))
+                }
+                onCheckedChange={(checked) => {
+                  if (checked) {
+                    setSelectedIds(new Set(filtered.map((c) => c.id)));
+                  } else {
+                    setSelectedIds(new Set());
+                  }
+                }}
+                aria-label="Selecionar todas as conversas filtradas"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -763,11 +780,17 @@ export function ConversationList({
                   const isAllAccount =
                     chatTab === "all" &&
                     filter === "all" &&
+                    selectedChannelId === "all" &&
                     !search.trim() &&
                     selectedTagIds.length === 0 &&
                     selectedCompany === null &&
                     ids.length === conversations.length;
-                  await onDeleteConversations(ids, isAllAccount);
+                  await onDeleteConversations(
+                    isAllAccount && canViewAllConversations && conversations.length >= 1000
+                      ? []
+                      : ids,
+                    isAllAccount
+                  );
                   setSelectedIds(new Set());
                   setSelectionMode(false);
                   setConfirmDeleteOpen(false);

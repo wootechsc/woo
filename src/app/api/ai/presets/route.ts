@@ -104,6 +104,7 @@ export async function POST(request: Request) {
       : { update_contact: true, move_deal: true, schedule_meeting: true };
 
     const isActive = body?.is_active !== undefined ? Boolean(body?.is_active) : true;
+    const ignoreGroups = body?.ignore_groups !== undefined ? Boolean(body?.ignore_groups) : true;
     const voiceEnabled = Boolean(body?.voice_enabled);
     const voiceProfileId = typeof body?.voice_profile_id === 'string' ? body.voice_profile_id.trim() : null;
     const voiceReplyMode = ['text', 'voice', 'text_and_voice'].includes(body?.voice_reply_mode)
@@ -145,6 +146,7 @@ export async function POST(request: Request) {
         typing_speed_wpm: typingSpeedWpm,
         autonomous_actions: autonomousActions,
         is_active: isActive,
+        ignore_groups: ignoreGroups,
         voice_enabled: voiceEnabled,
         voice_profile_id: voiceProfileId,
         voice_reply_mode: voiceReplyMode,

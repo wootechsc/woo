@@ -104,6 +104,7 @@ export interface AgentPreset {
   voice_profile_id?: string | null;
   voice_reply_mode?: string;
   voice_speed?: number | null;
+  ignore_groups?: boolean;
 }
 
 interface MyAgentsTabProps {
@@ -155,6 +156,7 @@ export function MyAgentsTab({ onGoToTemplates, onGoToPlayground }: MyAgentsTabPr
   const [voiceEnabledInput, setVoiceEnabledInput] = useState(false);
   const [voiceProfileInput, setVoiceProfileInput] = useState('woochat-consultant-pt');
   const [voiceReplyModeInput, setVoiceReplyModeInput] = useState('voice');
+  const [ignoreGroups, setIgnoreGroups] = useState(true);
 
   useEffect(() => {
     loadData();
@@ -200,6 +202,7 @@ export function MyAgentsTab({ onGoToTemplates, onGoToPlayground }: MyAgentsTabPr
     setVoiceEnabledInput(false);
     setVoiceProfileInput('woochat-consultant-pt');
     setVoiceReplyModeInput('voice');
+    setIgnoreGroups(true);
     setEditModalOpen(true);
   }
 
@@ -234,6 +237,7 @@ export function MyAgentsTab({ onGoToTemplates, onGoToPlayground }: MyAgentsTabPr
     setVoiceEnabledInput(Boolean(agent.voice_enabled));
     setVoiceProfileInput(agent.voice_profile_id || 'woochat-consultant-pt');
     setVoiceReplyModeInput(agent.voice_reply_mode || 'voice');
+    setIgnoreGroups(agent.ignore_groups !== false);
     setEditModalOpen(true);
   }
 
@@ -291,6 +295,7 @@ export function MyAgentsTab({ onGoToTemplates, onGoToPlayground }: MyAgentsTabPr
         voice_enabled: voiceEnabledInput,
         voice_profile_id: voiceProfileInput,
         voice_reply_mode: voiceReplyModeInput,
+        ignore_groups: ignoreGroups,
         is_active: editingAgent ? editingAgent.is_active : true,
       };
 
@@ -665,6 +670,16 @@ export function MyAgentsTab({ onGoToTemplates, onGoToPlayground }: MyAgentsTabPr
                             Instagram
                           </Badge>
                         )}
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] px-1.5 py-0 font-normal ${
+                            agent.ignore_groups !== false
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {agent.ignore_groups !== false ? 'Não responde em grupos' : 'Responde em grupos'}
+                        </Badge>
                       </div>
 
                       <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -891,6 +906,16 @@ export function MyAgentsTab({ onGoToTemplates, onGoToPlayground }: MyAgentsTabPr
                   })}
                 </div>
               )}
+
+              <div className="flex items-center justify-between p-2.5 rounded-lg border border-border/60 bg-muted/20">
+                <div className="text-xs pr-3">
+                  <span className="font-semibold block">Não responder dentro de grupos</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Quando ativado, este agente não responde mensagens recebidas em grupos do WhatsApp (@g.us).
+                  </span>
+                </div>
+                <Switch checked={ignoreGroups} onCheckedChange={setIgnoreGroups} />
+              </div>
             </div>
 
             {/* Seção 3: Vínculo com Fluxo (Flow Builder) */}

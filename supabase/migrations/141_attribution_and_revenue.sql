@@ -266,14 +266,14 @@ RETURNS TABLE (
     campaign,
     source,
     content,
-    SUM(contacts)::bigint,
-    SUM(conversations)::bigint,
-    SUM(deals_won)::bigint,
-    SUM(paid_sales)::bigint,
-    SUM(revenue_cents)::bigint
+    SUM(contacts)::bigint AS contacts,
+    SUM(conversations)::bigint AS conversations,
+    SUM(deals_won)::bigint AS deals_won,
+    SUM(paid_sales)::bigint AS paid_sales,
+    SUM(revenue_cents)::bigint AS revenue_cents
   FROM grouped
   GROUP BY 1, 2, 3
-  ORDER BY revenue_cents DESC, contacts DESC;
+  ORDER BY 8 DESC, 4 DESC;
 $$ LANGUAGE sql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.attribution_report(uuid, timestamptz, timestamptz, text, text, text) TO service_role, authenticated;

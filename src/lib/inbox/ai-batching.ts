@@ -60,6 +60,7 @@ export interface EnqueueAiBatchArgs {
 export interface EligibilityInput {
   fromMe?: boolean
   isGroup?: boolean
+  allowGroups?: boolean
   senderType?: string | null
   contentType?: string | null
   text?: string | null
@@ -67,13 +68,13 @@ export interface EligibilityInput {
 
 /**
  * Only customer-visible inbound content should trigger an AI reply.
- * Provider echoes, delivery/read receipts, groups, reactions and empty
- * payloads are ignored so duplicate or non-conversational events never
- * produce a reply.
+ * Provider echoes, delivery/read receipts, groups (unless explicitly enabled),
+ * reactions and empty payloads are ignored so duplicate or non-conversational
+ * events never produce a reply.
  */
 export function isEligibleInboundForAi(input: EligibilityInput): boolean {
   if (input.fromMe) return false
-  if (input.isGroup) return false
+  if (input.isGroup && !input.allowGroups) return false
   if (input.senderType && input.senderType !== 'customer') return false
   const contentType = (input.contentType ?? 'text').toLowerCase()
   if (contentType === 'reaction' || contentType === 'system') return false

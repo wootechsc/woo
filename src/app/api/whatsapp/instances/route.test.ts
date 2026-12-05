@@ -52,7 +52,16 @@ vi.mock('@/lib/platform/plan-quotas', () => ({
 }));
 
 vi.mock('@/lib/whatsapp/providers/waha-provider', () => ({
+  chatId: (to: string) =>
+    to.includes('@') ? to.replace(/@s\.whatsapp\.net$/i, '@c.us') : `${to.replace(/\D/g, '')}@c.us`,
   wahaSessions: {
+    getProfilePicture: vi.fn(async (name: string) => {
+      const existing = state.wahaSessionsState.get(name);
+      if (existing?.status === 'WORKING') {
+        return { profilePictureURL: `https://pps.whatsapp.net/avatar-${name}.jpg` };
+      }
+      return null;
+    }),
     create: vi.fn(async (name: string) => {
       state.wahaSessionsState.set(name, {
         status: 'STOPPED',
@@ -422,6 +431,42 @@ describe('/api/whatsapp/instances — Multi-Instance Named WAHA Sessions', () =>
     expect(res.status).toBe(403);
     const json = await res.json();
     expect(json.success).toBe(false);
+  });
+
+  it('returns profilePictureUrl for connected instances and updates ignore_groups via update_settings', async () => {
+    const createdRes = await POST(
+      new NextRequest('http://localhost:2109/api/whatsapp/instances', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Instância Foto' }),
+      })
+    );
+    const created = (await createdRes.json()).instance;
+    state.wahaSessionsState.set(created.sessionId, {
+      status: 'WORKING',
+      me: { id: '554888003260@c.us', pushName: 'Paulo' },
+    });
+
+    const listRes = await GET();
+    const listJson = await listRes.json();
+    expect(listJson.instances[0].profilePictureUrl).toBe(
+      `https://pps.whatsapp.net/avatar-${created.sessionId}.jpg`
+    );
+
+    const updRes = await PUT(
+      new NextRequest('http://localhost:2109/api/whatsapp/instances', {
+        method: 'PUT',
+        body: JSON.stringify({
+          action: 'update_settings',
+          id: created.id,
+          ignoreGroups: false,
+          agentId: null,
+        }),
+      })
+    );
+    expect(updRes.status).toBe(200);
+    const updJson = await updRes.json();
+    expect(updJson.success).toBe(true);
+    expect((state.channels[0] as unknown as { ignore_groups?: boolean }).ignore_groups).toBe(false);
   });
 });
 

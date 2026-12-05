@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
-import { wahaSessions } from '@/lib/whatsapp/providers/waha-provider';
+import { wahaSessions, chatId } from '@/lib/whatsapp/providers/waha-provider';
 import { toConnectionState } from '@/lib/whatsapp/providers/waha-connection-state';
 import { checkAccountQuota } from '@/lib/platform/plan-quotas';
 
@@ -75,6 +75,35 @@ async function fetchQrDataUrl(name: string): Promise<string | null> {
     : `data:${screenshot.mimetype || 'image/png'};base64,${screenshot.data}`;
 }
 
+async function fetchInstanceProfilePicture(
+  sessionName: string,
+  meId?: string | null,
+  phone?: string | null
+): Promise<string | null> {
+  if (typeof wahaSessions.getProfilePicture !== 'function') return null;
+  const candidates = Array.from(
+    new Set(
+      [
+        phone ? chatId(phone) : null,
+        meId && !meId.endsWith('@lid') ? chatId(meId) : null,
+        meId || null,
+      ].filter((v): v is string => Boolean(v))
+    )
+  );
+  for (const target of candidates) {
+    const res = await wahaSessions
+      .getProfilePicture(sessionName, target)
+      .catch(() => null);
+    if (res?.profilePictureURL) {
+      const fileMatch = res.profilePictureURL.match(/\/api\/files\/(.+)$/);
+      return fileMatch
+        ? `/api/whatsapp/media/waha/${fileMatch[1]}`
+        : res.profilePictureURL;
+    }
+  }
+  return null;
+}
+
 async function readInstance(name: string) {
   try {
     const status = await wahaSessions.status(name);
@@ -105,7 +134,7 @@ export async function GET() {
     const { data: channels, error } = await db
       .from('whatsapp_channels')
       .select(
-        'id,name,phone_number_id,waba_id,connection_state,last_error,created_at,updated_at,human_fallback_user_id,onboarding_completed,business_hours_enabled,business_hours,ai_agent_id'
+        'id,name,phone_number_id,waba_id,connection_state,last_error,created_at,updated_at,human_fallback_user_id,onboarding_completed,business_hours_enabled,business_hours,ai_agent_id,ignore_groups,import_from,import_to'
       )
       .eq('account_id', current.accountId)
       .eq('provider', 'waha')
@@ -120,6 +149,7 @@ export async function GET() {
             sessionId: null,
             status: 'disconnected',
             qrCode: null,
+            profilePictureUrl: null,
           };
         }
         let live: {
@@ -158,15 +188,25 @@ export async function GET() {
             me: null,
           };
         }
+        const connectedPhone =
+          (live.me?.id && !live.me.id.endsWith('@lid')
+            ? live.me.id.split('@')[0].split(':')[0].replace(/\D/g, '')
+            : null) ||
+          channel.waba_id ||
+          null;
+        const isConnected = toConnectionState(live.status) === 'connected';
+        const profilePictureUrl = isConnected
+          ? await fetchInstanceProfilePicture(
+              channel.phone_number_id,
+              live.me?.id,
+              connectedPhone
+            )
+          : null;
         return {
           ...channel,
           sessionId: channel.phone_number_id,
-          connectedPhone:
-            (live.me?.id && !live.me.id.endsWith('@lid')
-              ? live.me.id.split('@')[0].split(':')[0].replace(/\D/g, '')
-              : null) ||
-            channel.waba_id ||
-            null,
+          connectedPhone,
+          profilePictureUrl,
           status: live.status,
           qrCode: live.qrCode,
           me: live.me ?? null,
@@ -389,6 +429,8 @@ export async function PUT(request: NextRequest) {
       }
       selectedAgentId = agent.id;
     }
+    const ignoreGroups =
+      body?.ignoreGroups !== undefined ? Boolean(body.ignoreGroups) : true;
     const { data: updated, error } = await db
       .from('whatsapp_channels')
       .update({
@@ -397,11 +439,12 @@ export async function PUT(request: NextRequest) {
         business_hours_enabled: Boolean(body?.businessHoursEnabled),
         business_hours: businessHours,
         ai_agent_id: selectedAgentId,
+        ignore_groups: ignoreGroups,
         updated_at: new Date().toISOString(),
       })
       .eq('id', channelId)
       .eq('account_id', current.accountId)
-      .select('id,human_fallback_user_id,onboarding_completed,business_hours_enabled,business_hours,ai_agent_id')
+      .select('id,human_fallback_user_id,onboarding_completed,business_hours_enabled,business_hours,ai_agent_id,ignore_groups')
       .maybeSingle();
     if (error || !updated) {
       return NextResponse.json({ success: false, error: 'Não foi possível salvar o onboarding da instância.' }, { status: 500 });
@@ -419,6 +462,103 @@ export async function PUT(request: NextRequest) {
         .eq('channel_id', channelId)
         .eq('account_id', current.accountId);
     }
+    return NextResponse.json({ success: true, instance: updated });
+  }
+
+  if (body?.action === 'update_settings') {
+    const channelId = typeof body?.id === 'string' ? body.id : null;
+    if (!channelId) {
+      return NextResponse.json(
+        { success: false, error: 'Instância não informada.' },
+        { status: 400 }
+      );
+    }
+
+    const updates: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+
+    if ('humanFallbackUserId' in body) {
+      const humanFallbackUserId =
+        typeof body.humanFallbackUserId === 'string' && body.humanFallbackUserId.trim()
+          ? body.humanFallbackUserId.trim()
+          : null;
+      if (humanFallbackUserId) {
+        const { data: member } = await db
+          .from('profiles')
+          .select('user_id')
+          .eq('account_id', current.accountId)
+          .eq('user_id', humanFallbackUserId)
+          .maybeSingle();
+        if (!member) {
+          return NextResponse.json(
+            { success: false, error: 'O atendente selecionado não pertence a esta conta.' },
+            { status: 400 }
+          );
+        }
+      }
+      updates.human_fallback_user_id = humanFallbackUserId;
+    }
+
+    let selectedAgentId: string | null | undefined = undefined;
+    if ('agentId' in body) {
+      if (typeof body.agentId === 'string' && body.agentId.trim()) {
+        const { data: agent } = await db
+          .from('ai_agent_presets')
+          .select('id')
+          .eq('id', body.agentId.trim())
+          .eq('account_id', current.accountId)
+          .maybeSingle();
+        if (!agent) {
+          return NextResponse.json(
+            { success: false, error: 'O agente selecionado não pertence a esta conta.' },
+            { status: 400 }
+          );
+        }
+        selectedAgentId = agent.id;
+      } else {
+        selectedAgentId = null;
+      }
+      updates.ai_agent_id = selectedAgentId;
+    }
+
+    if ('ignoreGroups' in body) {
+      updates.ignore_groups = Boolean(body.ignoreGroups);
+    }
+
+    if ('businessHoursEnabled' in body) {
+      updates.business_hours_enabled = Boolean(body.businessHoursEnabled);
+    }
+
+    const { data: updated, error } = await db
+      .from('whatsapp_channels')
+      .update(updates)
+      .eq('id', channelId)
+      .eq('account_id', current.accountId)
+      .select('id,human_fallback_user_id,onboarding_completed,business_hours_enabled,business_hours,ai_agent_id,ignore_groups')
+      .maybeSingle();
+
+    if (error || !updated) {
+      return NextResponse.json(
+        { success: false, error: 'Não foi possível atualizar as configurações da instância.' },
+        { status: 500 }
+      );
+    }
+
+    if (selectedAgentId) {
+      await db
+        .from('conversations')
+        .update({
+          assigned_agent_id: null,
+          ai_autoreply_disabled: false,
+          ai_reply_count: 0,
+          ai_handoff_summary: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('channel_id', channelId)
+        .eq('account_id', current.accountId);
+    }
+
     return NextResponse.json({ success: true, instance: updated });
   }
   let query = db

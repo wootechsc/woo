@@ -52,6 +52,7 @@ export async function POST(_request: Request, { params }: RouteContext) {
         autonomous_actions: source.autonomous_actions || { update_contact: true, move_deal: true, schedule_meeting: true },
         is_active: true,
         is_favorite: false,
+        ignore_groups: source.ignore_groups ?? true,
         voice_enabled: Boolean(source.voice_enabled),
         voice_profile_id: source.voice_profile_id,
         voice_reply_mode: source.voice_reply_mode || 'text',

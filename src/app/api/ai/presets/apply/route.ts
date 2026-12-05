@@ -53,6 +53,7 @@ export async function POST(request: Request) {
     const customPitch = typeof body?.companyPitch === 'string' ? body.companyPitch.trim() : null;
     const customBookingUrl = typeof body?.bookingUrl === 'string' ? body.bookingUrl.trim() : null;
     const voiceEnabled = Boolean(body?.voice_enabled);
+    const ignoreGroups = body?.ignore_groups !== undefined ? Boolean(body.ignore_groups) : true;
     const voiceProfileId = typeof body?.voice_profile_id === 'string' ? body.voice_profile_id.trim() : null;
     const voiceReplyModeRaw = asString(body.voice_reply_mode);
     const voiceReplyMode = ['text', 'voice', 'text_and_voice'].includes(voiceReplyModeRaw)
@@ -153,6 +154,7 @@ export async function POST(request: Request) {
           typing_speed_wpm: typingSpeedWpm,
           autonomous_actions: autonomousActions,
           is_active: true,
+          ignore_groups: ignoreGroups,
           voice_enabled: voiceEnabled,
           voice_profile_id: voiceProfileId,
           voice_reply_mode: voiceReplyMode,
@@ -200,6 +202,7 @@ export async function POST(request: Request) {
           typing_speed_wpm: typingSpeedWpm,
           autonomous_actions: autonomousActions,
           is_active: true,
+          ignore_groups: ignoreGroups,
           voice_enabled: voiceEnabled,
           voice_profile_id: voiceProfileId,
           voice_reply_mode: voiceReplyMode,

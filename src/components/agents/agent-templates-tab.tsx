@@ -76,6 +76,7 @@ export function AgentTemplatesTab({ onActivateSuccess, onGoToPlayground }: Agent
   const [voiceEnabledInput, setVoiceEnabledInput] = useState(false);
   const [voiceProfileInput, setVoiceProfileInput] = useState('woochat-consultant-pt');
   const [voiceReplyModeInput, setVoiceReplyModeInput] = useState('voice');
+  const [ignoreGroupsInput, setIgnoreGroupsInput] = useState(true);
 
   // AI Generator State
   const [generatorOpen, setGeneratorOpen] = useState(false);
@@ -181,6 +182,7 @@ export function AgentTemplatesTab({ onActivateSuccess, onGoToPlayground }: Agent
     setCompanyPitchInput(template.companyPitch);
     setBookingUrlInput(template.bookingUrlPlaceholder || '');
     setTargetChannelId('all');
+    setIgnoreGroupsInput(true);
   }
 
   // Abre o modal de configuração/edição para um preset salvo
@@ -194,6 +196,7 @@ export function AgentTemplatesTab({ onActivateSuccess, onGoToPlayground }: Agent
     setVoiceEnabledInput(Boolean(preset.voice_enabled));
     setVoiceProfileInput(preset.voice_profile_id || 'woochat-consultant-pt');
     setVoiceReplyModeInput(preset.voice_reply_mode || 'voice');
+    setIgnoreGroupsInput(preset.ignore_groups !== false);
   }
 
   // Confirma a ativação e vinculação da instância
@@ -215,6 +218,7 @@ export function AgentTemplatesTab({ onActivateSuccess, onGoToPlayground }: Agent
             voice_enabled: voiceEnabledInput,
             voice_profile_id: voiceProfileInput,
             voice_reply_mode: voiceReplyModeInput,
+            ignore_groups: ignoreGroupsInput,
           }
         : {
             presetId: configuringPreset.id,
@@ -225,6 +229,7 @@ export function AgentTemplatesTab({ onActivateSuccess, onGoToPlayground }: Agent
             voice_enabled: voiceEnabledInput,
             voice_profile_id: voiceProfileInput,
             voice_reply_mode: voiceReplyModeInput,
+            ignore_groups: ignoreGroupsInput,
           };
 
       const res = await fetch('/api/ai/presets/apply', {
@@ -890,6 +895,14 @@ export function AgentTemplatesTab({ onActivateSuccess, onGoToPlayground }: Agent
                 onChange={(e) => setBookingUrlInput(e.target.value)}
                 className="text-xs h-9"
               />
+            </div>
+
+            <div className="rounded-lg border border-border/60 bg-muted/20 p-3 flex items-center justify-between gap-3">
+              <div>
+                <Label className="text-xs font-semibold">Não responder dentro de grupos</Label>
+                <p className="text-[11px] text-muted-foreground">Quando marcado, o agente não responde mensagens em grupos do WhatsApp.</p>
+              </div>
+              <input type="checkbox" checked={ignoreGroupsInput} onChange={(e) => setIgnoreGroupsInput(e.target.checked)} className="h-4 w-4 accent-primary" />
             </div>
 
             <div className="rounded-lg border border-orange-500/30 bg-orange-500/5 p-3 space-y-3">

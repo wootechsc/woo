@@ -238,4 +238,70 @@ describe('Inbox Bulk Delete APIs', () => {
     const json = await res.json();
     expect(json.error).toContain('Apenas administradores');
   });
+
+  it('chunks lookup queries when deleting more than 100 conversations', async () => {
+    mockRequireRole.mockResolvedValue({
+      accountId: 'acc-1',
+      userId: 'user-1',
+      role: 'admin',
+      supabase: { from: vi.fn() },
+    });
+
+    const platMemberChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+    };
+
+    const inCalls: string[][] = [];
+    const convOwnedChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn((_col: string, ids: string[]) => {
+        inCalls.push(ids);
+        return Promise.resolve({
+          data: ids.map((id) => ({ id })),
+          error: null,
+        });
+      }),
+    };
+
+    const createChain = () => {
+      const chain: any = {
+        update: vi.fn().mockImplementation(() => chain),
+        delete: vi.fn().mockImplementation(() => chain),
+        eq: vi.fn().mockImplementation(() => chain),
+        in: vi.fn().mockImplementation(() => chain),
+        then: (resolve: any) => resolve({ count: 50, error: null }),
+      };
+      return chain;
+    };
+
+    let convCall = 0;
+    mockAdminFrom.mockImplementation((table: string) => {
+      if (table === 'platform_members') return platMemberChain;
+      if (table === 'conversations') {
+        convCall++;
+        return convCall <= 2 ? convOwnedChain : createChain();
+      }
+      return createChain();
+    });
+
+    const ids = Array.from({ length: 150 }, (_, idx) => `conv-${idx + 1}`);
+    const req = new Request('http://localhost/api/inbox/conversations/bulk-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationIds: ids }),
+    });
+
+    const res = await deleteConversationsPost(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.success).toBe(true);
+    expect(inCalls).toHaveLength(2);
+    expect(inCalls[0]).toHaveLength(100);
+    expect(inCalls[1]).toHaveLength(50);
+    expect(json.deletedCount).toBe(150);
+  });
 });

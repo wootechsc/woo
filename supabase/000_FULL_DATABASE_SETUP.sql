@@ -10826,15 +10826,6 @@ CREATE POLICY "Members can read chat media"
 
 
 -- ------------------------------------------------------------
--- MIGRATION: 136_whatsapp_import_period.sql
--- ------------------------------------------------------------
--- Per-instance history import window. NULL means the default window.
-ALTER TABLE public.whatsapp_channels
-  ADD COLUMN IF NOT EXISTS import_from timestamptz,
-  ADD COLUMN IF NOT EXISTS import_to timestamptz;
-
-
--- ------------------------------------------------------------
 -- MIGRATION: 137_centralized_module_authority.sql
 -- ------------------------------------------------------------
 -- 137_centralized_module_authority
@@ -10874,6 +10865,1085 @@ CREATE POLICY account_modules_delete ON public.account_modules
 
 COMMENT ON TABLE public.account_modules IS
   'Effective account module preferences and Mega Admin grants; tenant members are read-only.';
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 138_whatsapp_import_period.sql
+-- ------------------------------------------------------------
+-- Per-instance history import window. NULL means the default window.
+ALTER TABLE public.whatsapp_channels
+  ADD COLUMN IF NOT EXISTS import_from timestamptz,
+  ADD COLUMN IF NOT EXISTS import_to timestamptz;
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 139_inbox_ai_batching_and_control.sql
+-- ------------------------------------------------------------
+-- ============================================================
+-- 139_inbox_ai_batching_and_control.sql
+--
+-- Durable inbound AI batching (survives restarts / multiple replicas),
+-- per-conversation AI pause/resume with audit trail, and reviewable
+-- cadence follow-up drafts.
+--
+-- Additive, idempotent and tenant-scoped.
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. Per-conversation AI control
+-- ------------------------------------------------------------
+ALTER TABLE public.conversations
+  ADD COLUMN IF NOT EXISTS ai_pause_reason text,
+  ADD COLUMN IF NOT EXISTS ai_paused_at timestamptz,
+  ADD COLUMN IF NOT EXISTS ai_paused_by_user_id uuid,
+  ADD COLUMN IF NOT EXISTS ai_pause_source text,
+  ADD COLUMN IF NOT EXISTS ai_resumed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS ai_resumed_by_user_id uuid;
+
+CREATE INDEX IF NOT EXISTS idx_conversations_ai_paused
+  ON public.conversations(account_id, ai_paused_at)
+  WHERE ai_paused_at IS NOT NULL;
+
+-- Audit of every pause / resume / handoff action.
+CREATE TABLE IF NOT EXISTS public.conversation_ai_events (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id      uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  event_type      text NOT NULL CHECK (event_type IN ('paused', 'resumed', 'handoff')),
+  source          text NOT NULL DEFAULT 'inbox',
+  actor_user_id   uuid,
+  reason          text,
+  metadata        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_ai_events_conv
+  ON public.conversation_ai_events(conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conversation_ai_events_account
+  ON public.conversation_ai_events(account_id, created_at DESC);
+
+ALTER TABLE public.conversation_ai_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS conversation_ai_events_access ON public.conversation_ai_events;
+CREATE POLICY conversation_ai_events_access ON public.conversation_ai_events FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+-- ------------------------------------------------------------
+-- 2. Durable inbound AI reply batches
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.ai_inbound_batches (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id            uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  conversation_id       uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  contact_id            uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  channel_id            uuid,
+  config_owner_user_id  uuid,
+  status                text NOT NULL DEFAULT 'pending'
+                          CHECK (status IN ('pending', 'processing', 'sent', 'cancelled', 'failed')),
+  eligible_message_ids  jsonb NOT NULL DEFAULT '[]'::jsonb,
+  first_message_at      timestamptz NOT NULL DEFAULT now(),
+  last_message_at       timestamptz NOT NULL DEFAULT now(),
+  scheduled_for         timestamptz NOT NULL DEFAULT now(),
+  claimed_at            timestamptz,
+  claimed_by            text,
+  attempts              integer NOT NULL DEFAULT 0,
+  last_error            text,
+  cancel_reason         text,
+  response_message_id   uuid,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+
+-- At most one open batch per conversation; this is what makes concurrent
+-- webhook deliveries converge on the same batch instead of duplicating.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_batches_pending_conversation
+  ON public.ai_inbound_batches(conversation_id)
+  WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_ai_batches_due
+  ON public.ai_inbound_batches(status, scheduled_for);
+CREATE INDEX IF NOT EXISTS idx_ai_batches_account
+  ON public.ai_inbound_batches(account_id, created_at DESC);
+
+ALTER TABLE public.ai_inbound_batches ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ai_inbound_batches_access ON public.ai_inbound_batches;
+CREATE POLICY ai_inbound_batches_access ON public.ai_inbound_batches FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+-- Link outbound auto-replies back to the batch that produced them so
+-- duplicate processing can be detected and audited.
+ALTER TABLE public.messages
+  ADD COLUMN IF NOT EXISTS ai_batch_id uuid REFERENCES public.ai_inbound_batches(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_ai_batch ON public.messages(ai_batch_id);
+
+-- ------------------------------------------------------------
+-- 3. Atomic enqueue / claim / cancel RPCs
+-- ------------------------------------------------------------
+
+-- Append an eligible inbound message to the open batch for a conversation.
+-- Creates the batch when none is open. Never extends the scheduled time
+-- beyond `first_message_at + max_wait`, so a chatty customer cannot delay
+-- the reply forever.
+CREATE OR REPLACE FUNCTION public.enqueue_ai_inbound_batch(
+  p_account_id uuid,
+  p_conversation_id uuid,
+  p_contact_id uuid,
+  p_channel_id uuid,
+  p_config_owner_user_id uuid,
+  p_message_id text,
+  p_debounce_ms integer,
+  p_max_wait_ms integer
+)
+RETURNS uuid AS $$
+DECLARE
+  v_batch_id uuid;
+  v_existing_id uuid;
+  v_first timestamptz;
+  v_now timestamptz := now();
+  v_debounce integer := GREATEST(1000, COALESCE(p_debounce_ms, 8000));
+  v_max_wait integer := GREATEST(1000, COALESCE(p_max_wait_ms, 20000));
+BEGIN
+  -- Serialize enqueue per conversation.
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_conversation_id::text, 0));
+
+  SELECT id, first_message_at
+    INTO v_existing_id, v_first
+    FROM public.ai_inbound_batches
+   WHERE conversation_id = p_conversation_id
+     AND status = 'pending'
+   LIMIT 1;
+
+  IF v_existing_id IS NOT NULL THEN
+    UPDATE public.ai_inbound_batches
+       SET eligible_message_ids =
+             CASE
+               WHEN p_message_id IS NULL THEN eligible_message_ids
+               WHEN eligible_message_ids ? p_message_id THEN eligible_message_ids
+               ELSE eligible_message_ids || to_jsonb(p_message_id)
+             END,
+           last_message_at = v_now,
+           scheduled_for = LEAST(
+             v_now + make_interval(secs => v_debounce / 1000.0),
+             v_first + make_interval(secs => v_max_wait / 1000.0)
+           ),
+           updated_at = v_now
+     WHERE id = v_existing_id;
+    RETURN v_existing_id;
+  END IF;
+
+  INSERT INTO public.ai_inbound_batches (
+    account_id, conversation_id, contact_id, channel_id, config_owner_user_id,
+    status, eligible_message_ids, first_message_at, last_message_at, scheduled_for
+  ) VALUES (
+    p_account_id, p_conversation_id, p_contact_id, p_channel_id, p_config_owner_user_id,
+    'pending',
+    CASE WHEN p_message_id IS NULL THEN '[]'::jsonb ELSE to_jsonb(ARRAY[p_message_id]) END,
+    v_now, v_now, v_now + make_interval(secs => v_debounce / 1000.0)
+  )
+  RETURNING id INTO v_batch_id;
+
+  RETURN v_batch_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+-- Atomically claim a due batch. Exactly one worker can transition a
+-- batch from pending to processing, so concurrent workers cannot send
+-- two replies for the same batch.
+CREATE OR REPLACE FUNCTION public.claim_ai_inbound_batch(p_batch_id uuid)
+RETURNS boolean AS $$
+  WITH claimed AS (
+    UPDATE public.ai_inbound_batches
+       SET status = 'processing',
+           claimed_at = now(),
+           claimed_by = COALESCE(current_setting('application_name', true), 'worker'),
+           attempts = attempts + 1,
+           updated_at = now()
+     WHERE id = p_batch_id
+       AND status = 'pending'
+       AND scheduled_for <= now()
+    RETURNING 1
+  )
+  SELECT EXISTS (SELECT 1 FROM claimed);
+$$ LANGUAGE sql SECURITY DEFINER SET search_path = public;
+
+-- Cancel every still-pending batch for a conversation (human stepped in).
+CREATE OR REPLACE FUNCTION public.cancel_pending_ai_batches(
+  p_conversation_id uuid,
+  p_reason text
+)
+RETURNS integer AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  WITH cancelled AS (
+    UPDATE public.ai_inbound_batches
+       SET status = 'cancelled',
+           cancel_reason = COALESCE(p_reason, 'human_reply'),
+           updated_at = now()
+     WHERE conversation_id = p_conversation_id
+       AND status IN ('pending', 'processing')
+    RETURNING 1
+  )
+  SELECT COUNT(*) INTO v_count FROM cancelled;
+  RETURN v_count;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.enqueue_ai_inbound_batch(uuid, uuid, uuid, uuid, uuid, text, integer, integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.claim_ai_inbound_batch(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_pending_ai_batches(uuid, text) TO service_role;
+
+-- ------------------------------------------------------------
+-- 4. Reviewable cadence follow-up drafts
+-- ------------------------------------------------------------
+ALTER TABLE public.cadence_steps
+  ADD COLUMN IF NOT EXISTS requires_human_review boolean NOT NULL DEFAULT false;
+ALTER TABLE public.cadence_steps
+  ADD COLUMN IF NOT EXISTS review_draft_enabled boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS public.cadence_followup_drafts (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id      uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  cadence_id      uuid REFERENCES public.cadences(id) ON DELETE SET NULL,
+  enrollment_id   uuid REFERENCES public.cadence_enrollments(id) ON DELETE SET NULL,
+  step_id         uuid REFERENCES public.cadence_steps(id) ON DELETE SET NULL,
+  contact_id      uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  conversation_id uuid REFERENCES public.conversations(id) ON DELETE SET NULL,
+  channel         text NOT NULL DEFAULT 'whatsapp',
+  status          text NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft', 'sent', 'discarded')),
+  base_text       text NOT NULL DEFAULT '',
+  draft_text      text NOT NULL DEFAULT '',
+  ai_used         boolean NOT NULL DEFAULT false,
+  created_by_user_id uuid,
+  sent_message_id uuid REFERENCES public.messages(id) ON DELETE SET NULL,
+  sent_at         timestamptz,
+  discarded_at    timestamptz,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cadence_followup_drafts_account
+  ON public.cadence_followup_drafts(account_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cadence_followup_drafts_conversation
+  ON public.cadence_followup_drafts(conversation_id, status);
+
+ALTER TABLE public.cadence_followup_drafts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS cadence_followup_drafts_access ON public.cadence_followup_drafts;
+CREATE POLICY cadence_followup_drafts_access ON public.cadence_followup_drafts FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+DROP TRIGGER IF EXISTS set_cadence_followup_drafts_updated_at ON public.cadence_followup_drafts;
+CREATE TRIGGER set_cadence_followup_drafts_updated_at BEFORE UPDATE ON public.cadence_followup_drafts
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 140_google_calendar_and_atomic_booking.sql
+-- ------------------------------------------------------------
+-- ============================================================
+-- 140_google_calendar_and_atomic_booking.sql
+--
+-- Per-professional Google Calendar connections, external event
+-- linkage on bookings, and an atomic booking RPC so two Woo users can
+-- never confirm the same slot.
+--
+-- Additive, idempotent and tenant-scoped.
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. Google Calendar connections (per account + professional)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.google_calendar_connections (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id            uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  staff_id              uuid REFERENCES public.scheduling_staff(id) ON DELETE CASCADE,
+  user_id               uuid,
+  calendar_id           text NOT NULL DEFAULT 'primary',
+  calendar_summary      text,
+  account_email         text,
+  access_token_enc      text,
+  refresh_token_enc     text,
+  token_expires_at      timestamptz,
+  scopes                text[] NOT NULL DEFAULT '{}',
+  status                text NOT NULL DEFAULT 'connected'
+                          CHECK (status IN ('connected', 'error', 'revoked', 'disconnected')),
+  last_synced_at        timestamptz,
+  last_error            text,
+  connected_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_google_cal_conn_account_staff
+  ON public.google_calendar_connections(account_id, COALESCE(staff_id, '00000000-0000-0000-0000-000000000000'::uuid));
+
+CREATE INDEX IF NOT EXISTS idx_google_cal_conn_account
+  ON public.google_calendar_connections(account_id, status);
+
+ALTER TABLE public.google_calendar_connections ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS google_calendar_connections_access ON public.google_calendar_connections;
+CREATE POLICY google_calendar_connections_access ON public.google_calendar_connections FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+DROP TRIGGER IF EXISTS set_google_calendar_connections_updated_at ON public.google_calendar_connections;
+CREATE TRIGGER set_google_calendar_connections_updated_at BEFORE UPDATE ON public.google_calendar_connections
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- ------------------------------------------------------------
+-- 2. External event linkage on meetings
+-- ------------------------------------------------------------
+ALTER TABLE public.meetings
+  ADD COLUMN IF NOT EXISTS google_connection_id uuid REFERENCES public.google_calendar_connections(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS google_calendar_id text,
+  ADD COLUMN IF NOT EXISTS google_event_id text,
+  ADD COLUMN IF NOT EXISTS google_sync_status text NOT NULL DEFAULT 'not_synced',
+  ADD COLUMN IF NOT EXISTS google_synced_at timestamptz,
+  ADD COLUMN IF NOT EXISTS google_sync_error text,
+  ADD COLUMN IF NOT EXISTS external_updated_at timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_meetings_google_event
+  ON public.meetings(google_connection_id, google_event_id);
+
+-- ------------------------------------------------------------
+-- 3. Atomic booking RPC
+-- ------------------------------------------------------------
+-- The advisory lock serializes bookings per account. The conflict check
+-- and insert happen in one transaction, so concurrent requests from two
+-- users cannot both pass the check.
+CREATE OR REPLACE FUNCTION public.book_scheduling_meeting(
+  p_account_id uuid,
+  p_assigned_user_id uuid,
+  p_contact_id uuid,
+  p_service_id uuid,
+  p_staff_id uuid,
+  p_resource_id uuid,
+  p_title text,
+  p_start timestamptz,
+  p_end timestamptz,
+  p_status text,
+  p_source text,
+  p_price numeric,
+  p_client_name text,
+  p_client_phone text,
+  p_notes text,
+  p_custom_data jsonb,
+  p_meeting_url text
+)
+RETURNS uuid AS $$
+DECLARE
+  v_id uuid;
+BEGIN
+  IF p_start IS NULL OR p_end IS NULL OR p_end <= p_start THEN
+    RAISE EXCEPTION 'invalid_interval';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_account_id::text, 0));
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.meetings m
+     WHERE m.account_id = p_account_id
+       AND m.status IN ('scheduled', 'confirmed', 'in_progress')
+       AND m.scheduled_start < p_end
+       AND m.scheduled_end > p_start
+       AND (
+         (p_staff_id IS NOT NULL AND m.staff_id = p_staff_id)
+         OR (p_resource_id IS NOT NULL AND m.resource_id = p_resource_id)
+       )
+  ) THEN
+    RAISE EXCEPTION 'slot_taken';
+  END IF;
+
+  INSERT INTO public.meetings (
+    account_id, assigned_user_id, contact_id, service_id, staff_id, resource_id,
+    title, scheduled_start, scheduled_end, status, source, price,
+    client_name, client_phone, notes, custom_data, meeting_url, provider
+  ) VALUES (
+    p_account_id, p_assigned_user_id, p_contact_id, p_service_id, p_staff_id, p_resource_id,
+    p_title, p_start, p_end, COALESCE(p_status, 'scheduled'), COALESCE(p_source, 'manual'), p_price,
+    p_client_name, p_client_phone, p_notes, COALESCE(p_custom_data, '{}'::jsonb), p_meeting_url, 'internal'
+  )
+  RETURNING id INTO v_id;
+
+  RETURN v_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.book_scheduling_meeting(
+  uuid, uuid, uuid, uuid, uuid, uuid, text, timestamptz, timestamptz, text, text,
+  numeric, text, text, text, jsonb, text
+) TO service_role;
+
+-- Reagendamento atomico (mantem a identidade do evento externo).
+CREATE OR REPLACE FUNCTION public.reschedule_scheduling_meeting(
+  p_account_id uuid,
+  p_meeting_id uuid,
+  p_start timestamptz,
+  p_end timestamptz,
+  p_staff_id uuid,
+  p_resource_id uuid
+)
+RETURNS boolean AS $$
+BEGIN
+  IF p_start IS NULL OR p_end IS NULL OR p_end <= p_start THEN
+    RAISE EXCEPTION 'invalid_interval';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_account_id::text, 0));
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.meetings m
+     WHERE m.account_id = p_account_id
+       AND m.id <> p_meeting_id
+       AND m.status IN ('scheduled', 'confirmed', 'in_progress')
+       AND m.scheduled_start < p_end
+       AND m.scheduled_end > p_start
+       AND (
+         (p_staff_id IS NOT NULL AND m.staff_id = p_staff_id)
+         OR (p_resource_id IS NOT NULL AND m.resource_id = p_resource_id)
+       )
+  ) THEN
+    RAISE EXCEPTION 'slot_taken';
+  END IF;
+
+  UPDATE public.meetings
+     SET scheduled_start = p_start,
+         scheduled_end = p_end,
+         staff_id = COALESCE(p_staff_id, staff_id),
+         resource_id = COALESCE(p_resource_id, resource_id),
+         google_sync_status = 'pending',
+         updated_at = now()
+   WHERE id = p_meeting_id
+     AND account_id = p_account_id;
+
+  RETURN FOUND;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.reschedule_scheduling_meeting(uuid, uuid, timestamptz, timestamptz, uuid, uuid) TO service_role;
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 141_attribution_and_revenue.sql
+-- ------------------------------------------------------------
+-- ============================================================
+-- 141_attribution_and_revenue.sql
+--
+-- Campaign -> contact -> conversation -> deal -> paid revenue chain.
+-- Touches are immutable; deal attribution is snapshotted when the deal
+-- is won so a later click cannot rewrite historical revenue.
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. Trackable links (owned by Woo, no external dependency)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.attribution_links (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id      uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  token           text NOT NULL UNIQUE,
+  label           text,
+  target_url      text,
+  default_source  text,
+  default_medium  text,
+  default_campaign text,
+  default_content text,
+  default_term    text,
+  is_active       boolean NOT NULL DEFAULT true,
+  created_by_user_id uuid,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_attribution_links_account
+  ON public.attribution_links(account_id, is_active);
+
+ALTER TABLE public.attribution_links ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS attribution_links_access ON public.attribution_links;
+CREATE POLICY attribution_links_access ON public.attribution_links FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+-- ------------------------------------------------------------
+-- 2. Immutable attribution touches
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.attribution_touches (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id      uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  contact_id      uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  conversation_id uuid REFERENCES public.conversations(id) ON DELETE SET NULL,
+  deal_id         uuid REFERENCES public.deals(id) ON DELETE SET NULL,
+  link_id         uuid REFERENCES public.attribution_links(id) ON DELETE SET NULL,
+  provider        text NOT NULL DEFAULT 'woo',
+  source          text,
+  medium          text,
+  campaign        text,
+  content         text,
+  term            text,
+  click_id        text,
+  ad_id           text,
+  adset_id        text,
+  campaign_id     text,
+  referrer        text,
+  landing_url     text,
+  metadata        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  identified      boolean NOT NULL DEFAULT false,
+  touched_at      timestamptz NOT NULL DEFAULT now(),
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_attribution_touches_account_time
+  ON public.attribution_touches(account_id, touched_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attribution_touches_contact
+  ON public.attribution_touches(account_id, contact_id, touched_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attribution_touches_conversation
+  ON public.attribution_touches(conversation_id, touched_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attribution_touches_campaign
+  ON public.attribution_touches(account_id, campaign, touched_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attribution_touches_click
+  ON public.attribution_touches(account_id, click_id)
+  WHERE click_id IS NOT NULL;
+
+ALTER TABLE public.attribution_touches ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS attribution_touches_access ON public.attribution_touches;
+CREATE POLICY attribution_touches_access ON public.attribution_touches FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+-- ------------------------------------------------------------
+-- 3. Deal attribution snapshot (first/last identified contact)
+-- ------------------------------------------------------------
+ALTER TABLE public.deals
+  ADD COLUMN IF NOT EXISTS attribution_touch_id uuid REFERENCES public.attribution_touches(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS attribution_first_touch_id uuid REFERENCES public.attribution_touches(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS attribution_source text,
+  ADD COLUMN IF NOT EXISTS attribution_medium text,
+  ADD COLUMN IF NOT EXISTS attribution_campaign text,
+  ADD COLUMN IF NOT EXISTS attribution_content text,
+  ADD COLUMN IF NOT EXISTS attribution_term text,
+  ADD COLUMN IF NOT EXISTS attributed_at timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_deals_attribution_campaign
+  ON public.deals(account_id, attribution_campaign);
+
+-- ------------------------------------------------------------
+-- 4. Paid revenue attribution (idempotent by provider event)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.attribution_revenue (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id         uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  deal_id            uuid REFERENCES public.deals(id) ON DELETE SET NULL,
+  contact_id         uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  order_id           uuid,
+  payment_id         uuid,
+  provider           text NOT NULL,
+  provider_event_id  text NOT NULL,
+  provider_payment_id text,
+  amount_cents       integer NOT NULL CHECK (amount_cents >= 0),
+  currency           text NOT NULL DEFAULT 'BRL',
+  status             text NOT NULL DEFAULT 'paid'
+                       CHECK (status IN ('paid', 'refunded', 'partially_refunded', 'failed')),
+  campaign           text,
+  source             text,
+  content            text,
+  occurred_at        timestamptz NOT NULL DEFAULT now(),
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(provider, provider_event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_attribution_revenue_account_time
+  ON public.attribution_revenue(account_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attribution_revenue_deal
+  ON public.attribution_revenue(deal_id, status);
+CREATE INDEX IF NOT EXISTS idx_attribution_revenue_payment
+  ON public.attribution_revenue(payment_id);
+
+ALTER TABLE public.attribution_revenue ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS attribution_revenue_access ON public.attribution_revenue;
+CREATE POLICY attribution_revenue_access ON public.attribution_revenue FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+-- ------------------------------------------------------------
+-- 5. Link unidentified touches to a contact when identity resolves
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.link_attribution_touches(
+  p_account_id uuid,
+  p_contact_id uuid,
+  p_conversation_id uuid,
+  p_click_id text
+)
+RETURNS integer AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  WITH linked AS (
+    UPDATE public.attribution_touches
+       SET contact_id = p_contact_id,
+           conversation_id = COALESCE(conversation_id, p_conversation_id),
+           identified = true
+     WHERE account_id = p_account_id
+       AND contact_id IS NULL
+       AND (
+         (p_click_id IS NOT NULL AND click_id = p_click_id)
+         OR (p_conversation_id IS NOT NULL AND conversation_id = p_conversation_id)
+       )
+    RETURNING 1
+  )
+  SELECT COUNT(*) INTO v_count FROM linked;
+  RETURN v_count;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.link_attribution_touches(uuid, uuid, uuid, text) TO service_role;
+
+-- ------------------------------------------------------------
+-- 6. Revenue report RPC (server-side aggregation, tenant-scoped)
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.attribution_report(
+  p_account_id uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_campaign text DEFAULT NULL,
+  p_source text DEFAULT NULL,
+  p_content text DEFAULT NULL
+)
+RETURNS TABLE (
+  campaign text,
+  source text,
+  content text,
+  contacts bigint,
+  conversations bigint,
+  deals_won bigint,
+  paid_sales bigint,
+  revenue_cents bigint
+) AS $$
+  WITH touches AS (
+    SELECT *
+      FROM public.attribution_touches t
+     WHERE t.account_id = p_account_id
+       AND t.touched_at >= p_from
+       AND t.touched_at <= p_to
+       AND (p_campaign IS NULL OR t.campaign = p_campaign)
+       AND (p_source IS NULL OR t.source = p_source)
+       AND (p_content IS NULL OR t.content = p_content)
+       AND (
+         auth.uid() IS NULL
+         OR is_account_member(p_account_id)
+         OR (SELECT is_platform_member('mega_admin'))
+       )
+  ),
+  won_deals AS (
+    SELECT d.*
+      FROM public.deals d
+     WHERE d.account_id = p_account_id
+       AND d.status = 'won'
+       AND COALESCE(d.attributed_at, d.updated_at) >= p_from
+       AND COALESCE(d.attributed_at, d.updated_at) <= p_to
+       AND (p_campaign IS NULL OR d.attribution_campaign = p_campaign)
+       AND (p_source IS NULL OR d.attribution_source = p_source)
+       AND (p_content IS NULL OR d.attribution_content = p_content)
+       AND (auth.uid() IS NULL OR is_account_member(p_account_id) OR (SELECT is_platform_member('mega_admin')))
+  ),
+  paid AS (
+    SELECT r.*
+      FROM public.attribution_revenue r
+     WHERE r.account_id = p_account_id
+       AND r.status = 'paid'
+       AND r.occurred_at >= p_from
+       AND r.occurred_at <= p_to
+       AND (p_campaign IS NULL OR r.campaign = p_campaign)
+       AND (p_source IS NULL OR r.source = p_source)
+       AND (p_content IS NULL OR r.content = p_content)
+       AND (auth.uid() IS NULL OR is_account_member(p_account_id) OR (SELECT is_platform_member('mega_admin')))
+  ),
+  grouped AS (
+    SELECT
+      COALESCE(campaign, 'Não identificada') AS campaign,
+      COALESCE(source, 'Não identificada') AS source,
+      content,
+      COUNT(DISTINCT contact_id) AS contacts,
+      COUNT(DISTINCT conversation_id) AS conversations,
+      0::bigint AS deals_won,
+      0::bigint AS paid_sales,
+      0::bigint AS revenue_cents
+    FROM touches
+    GROUP BY 1, 2, 3
+    UNION ALL
+    SELECT
+      COALESCE(attribution_campaign, 'Não identificada'),
+      COALESCE(attribution_source, 'Não identificada'),
+      attribution_content,
+      0::bigint,
+      0::bigint,
+      COUNT(*)::bigint,
+      0::bigint,
+      0::bigint
+    FROM won_deals
+    GROUP BY 1, 2, 3
+    UNION ALL
+    SELECT
+      COALESCE(campaign, 'Não identificada'),
+      COALESCE(source, 'Não identificada'),
+      content,
+      0::bigint,
+      0::bigint,
+      0::bigint,
+      COUNT(*)::bigint,
+      COALESCE(SUM(amount_cents), 0)::bigint
+    FROM paid
+    GROUP BY 1, 2, 3
+  )
+  SELECT
+    campaign,
+    source,
+    content,
+    SUM(contacts)::bigint AS contacts,
+    SUM(conversations)::bigint AS conversations,
+    SUM(deals_won)::bigint AS deals_won,
+    SUM(paid_sales)::bigint AS paid_sales,
+    SUM(revenue_cents)::bigint AS revenue_cents
+  FROM grouped
+  GROUP BY 1, 2, 3
+  ORDER BY 8 DESC, 4 DESC;
+$$ LANGUAGE sql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.attribution_report(uuid, timestamptz, timestamptz, text, text, text) TO service_role, authenticated;
+
+-- ------------------------------------------------------------
+-- 7. Trigger: snapshot attribution when a deal is won
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.snapshot_deal_attribution()
+RETURNS trigger AS $$
+DECLARE
+  last_touch record;
+  first_touch record;
+BEGIN
+  IF NEW.status <> 'won' OR NEW.contact_id IS NULL OR NEW.attributed_at IS NOT NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO last_touch
+    FROM public.attribution_touches
+   WHERE account_id = NEW.account_id AND contact_id = NEW.contact_id
+   ORDER BY touched_at DESC
+   LIMIT 1;
+  IF last_touch.id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO first_touch
+    FROM public.attribution_touches
+   WHERE account_id = NEW.account_id AND contact_id = NEW.contact_id
+   ORDER BY touched_at ASC
+   LIMIT 1;
+
+  NEW.attribution_touch_id := last_touch.id;
+  NEW.attribution_first_touch_id := COALESCE(first_touch.id, last_touch.id);
+  NEW.attribution_source := COALESCE(last_touch.source, first_touch.source);
+  NEW.attribution_medium := COALESCE(last_touch.medium, first_touch.medium);
+  NEW.attribution_campaign := COALESCE(last_touch.campaign, first_touch.campaign);
+  NEW.attribution_content := COALESCE(last_touch.content, first_touch.content);
+  NEW.attribution_term := COALESCE(last_touch.term, first_touch.term);
+  NEW.attributed_at := now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_snapshot_deal_attribution ON public.deals;
+CREATE TRIGGER trg_snapshot_deal_attribution
+  BEFORE INSERT OR UPDATE ON public.deals
+  FOR EACH ROW
+  EXECUTE FUNCTION public.snapshot_deal_attribution();
+
+-- ------------------------------------------------------------
+-- MIGRATION: 142_catalog_proposals_orders.sql
+-- ------------------------------------------------------------
+-- ============================================================
+-- 142_catalog_proposals_orders.sql
+--
+-- Lightweight commercial flow: catalog -> proposal -> order -> Pix.
+-- Money is always stored in integer cents. Totals are recomputed
+-- server-side; the client never controls the charged amount.
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. Catalog
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.catalog_products (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id      uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  name            text NOT NULL,
+  description     text,
+  sku             text,
+  price_cents     integer NOT NULL CHECK (price_cents >= 0),
+  currency        text NOT NULL DEFAULT 'BRL',
+  is_active       boolean NOT NULL DEFAULT true,
+  metadata        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by_user_id uuid,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_catalog_products_account
+  ON public.catalog_products(account_id, is_active, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_catalog_products_sku
+  ON public.catalog_products(account_id, sku)
+  WHERE sku IS NOT NULL;
+
+ALTER TABLE public.catalog_products ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS catalog_products_access ON public.catalog_products;
+CREATE POLICY catalog_products_access ON public.catalog_products FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+-- ------------------------------------------------------------
+-- 2. Proposals
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.proposals (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id       uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  contact_id       uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  conversation_id  uuid REFERENCES public.conversations(id) ON DELETE SET NULL,
+  deal_id          uuid REFERENCES public.deals(id) ON DELETE SET NULL,
+  title            text NOT NULL,
+  notes            text,
+  status           text NOT NULL DEFAULT 'draft'
+                     CHECK (status IN ('draft', 'sent', 'accepted', 'declined', 'expired')),
+  public_token     text NOT NULL UNIQUE,
+  currency         text NOT NULL DEFAULT 'BRL',
+  subtotal_cents   integer NOT NULL DEFAULT 0 CHECK (subtotal_cents >= 0),
+  discount_cents   integer NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+  total_cents      integer NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+  valid_until      timestamptz,
+  metadata         jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by_user_id uuid,
+  sent_at          timestamptz,
+  accepted_at      timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_proposals_account
+  ON public.proposals(account_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_proposals_contact
+  ON public.proposals(account_id, contact_id);
+
+ALTER TABLE public.proposals ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS proposals_access ON public.proposals;
+CREATE POLICY proposals_access ON public.proposals FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+CREATE TABLE IF NOT EXISTS public.proposal_items (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  proposal_id      uuid NOT NULL REFERENCES public.proposals(id) ON DELETE CASCADE,
+  product_id       uuid REFERENCES public.catalog_products(id) ON DELETE SET NULL,
+  description      text NOT NULL,
+  quantity         numeric(12,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  unit_price_cents integer NOT NULL CHECK (unit_price_cents >= 0),
+  total_cents      integer NOT NULL CHECK (total_cents >= 0),
+  position         integer NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_proposal_items_proposal
+  ON public.proposal_items(proposal_id, position);
+
+ALTER TABLE public.proposal_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS proposal_items_access ON public.proposal_items;
+CREATE POLICY proposal_items_access ON public.proposal_items FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.proposals p
+       WHERE p.id = proposal_items.proposal_id
+         AND (is_account_member(p.account_id) OR (SELECT is_platform_member('mega_admin')))
+    )
+  );
+
+-- ------------------------------------------------------------
+-- 3. Orders
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.orders (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id          uuid NOT NULL REFERENCES public.accounts(id) ON DELETE CASCADE,
+  proposal_id         uuid REFERENCES public.proposals(id) ON DELETE SET NULL,
+  contact_id          uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  conversation_id     uuid REFERENCES public.conversations(id) ON DELETE SET NULL,
+  deal_id             uuid REFERENCES public.deals(id) ON DELETE SET NULL,
+  number              text,
+  status              text NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'expired')),
+  currency            text NOT NULL DEFAULT 'BRL',
+  subtotal_cents      integer NOT NULL DEFAULT 0 CHECK (subtotal_cents >= 0),
+  discount_cents      integer NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+  total_cents         integer NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+  provider            text,
+  provider_billing_id text,
+  payment_id          uuid REFERENCES public.pix_payments(id) ON DELETE SET NULL,
+  checkout_url        text,
+  metadata            jsonb NOT NULL DEFAULT '{}'::jsonb,
+  paid_at             timestamptz,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at          timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_account
+  ON public.orders(account_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_provider_billing
+  ON public.orders(provider, provider_billing_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_number
+  ON public.orders(account_id, number)
+  WHERE number IS NOT NULL;
+
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS orders_access ON public.orders;
+CREATE POLICY orders_access ON public.orders FOR ALL
+  USING (is_account_member(account_id) OR (SELECT is_platform_member('mega_admin')));
+
+CREATE TABLE IF NOT EXISTS public.order_items (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id         uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  product_id       uuid REFERENCES public.catalog_products(id) ON DELETE SET NULL,
+  description      text NOT NULL,
+  quantity         numeric(12,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  unit_price_cents integer NOT NULL CHECK (unit_price_cents >= 0),
+  total_cents      integer NOT NULL CHECK (total_cents >= 0),
+  position         integer NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_items_order
+  ON public.order_items(order_id, position);
+
+ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS order_items_access ON public.order_items;
+CREATE POLICY order_items_access ON public.order_items FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.orders o
+       WHERE o.id = order_items.order_id
+         AND (is_account_member(o.account_id) OR (SELECT is_platform_member('mega_admin')))
+    )
+  );
+
+-- ------------------------------------------------------------
+-- 4. Link revenue rows to orders (both tables now exist)
+-- ------------------------------------------------------------
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'attribution_revenue_order_id_fkey'
+  ) THEN
+    ALTER TABLE public.attribution_revenue
+      ADD CONSTRAINT attribution_revenue_order_id_fkey
+      FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE SET NULL;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'attribution_revenue_payment_id_fkey'
+  ) THEN
+    ALTER TABLE public.attribution_revenue
+      ADD CONSTRAINT attribution_revenue_payment_id_fkey
+      FOREIGN KEY (payment_id) REFERENCES public.pix_payments(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+
+-- ------------------------------------------------------------
+-- 5. updated_at triggers
+-- ------------------------------------------------------------
+DROP TRIGGER IF EXISTS trg_catalog_products_updated_at ON public.catalog_products;
+CREATE TRIGGER trg_catalog_products_updated_at
+  BEFORE UPDATE ON public.catalog_products
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS trg_proposals_updated_at ON public.proposals;
+CREATE TRIGGER trg_proposals_updated_at
+  BEFORE UPDATE ON public.proposals
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS trg_orders_updated_at ON public.orders;
+CREATE TRIGGER trg_orders_updated_at
+  BEFORE UPDATE ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- ------------------------------------------------------------
+-- 6. Atomically accept a proposal and create its order
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.accept_proposal(
+  p_proposal_id uuid,
+  p_account_id uuid
+)
+RETURNS uuid AS $$
+DECLARE
+  v_proposal public.proposals%ROWTYPE;
+  v_order_id uuid;
+  v_number text;
+BEGIN
+  SELECT * INTO v_proposal
+    FROM public.proposals
+   WHERE id = p_proposal_id AND account_id = p_account_id
+   FOR UPDATE;
+  IF v_proposal.id IS NULL THEN
+    RAISE EXCEPTION 'proposal_not_found';
+  END IF;
+  IF v_proposal.status = 'accepted' THEN
+    SELECT id INTO v_order_id FROM public.orders WHERE proposal_id = v_proposal.id LIMIT 1;
+    IF v_order_id IS NOT NULL THEN
+      RETURN v_order_id;
+    END IF;
+  END IF;
+  IF v_proposal.status NOT IN ('sent', 'draft') THEN
+    RAISE EXCEPTION 'proposal_not_acceptable';
+  END IF;
+  IF v_proposal.valid_until IS NOT NULL AND v_proposal.valid_until < now() THEN
+    UPDATE public.proposals SET status = 'expired' WHERE id = v_proposal.id;
+    RAISE EXCEPTION 'proposal_expired';
+  END IF;
+
+  v_number := 'PED-' || to_char(now(), 'YYYYMMDD') || '-' ||
+              lpad((floor(random() * 100000))::int::text, 5, '0');
+
+  INSERT INTO public.orders (
+    account_id, proposal_id, contact_id, conversation_id, deal_id,
+    number, status, currency, subtotal_cents, discount_cents, total_cents,
+    metadata
+  ) VALUES (
+    v_proposal.account_id, v_proposal.id, v_proposal.contact_id,
+    v_proposal.conversation_id, v_proposal.deal_id,
+    v_number, 'pending', v_proposal.currency,
+    v_proposal.subtotal_cents, v_proposal.discount_cents, v_proposal.total_cents,
+    jsonb_build_object('source', 'proposal_accept')
+  ) RETURNING id INTO v_order_id;
+
+  INSERT INTO public.order_items (
+    order_id, product_id, description, quantity, unit_price_cents, total_cents, position
+  )
+  SELECT v_order_id, product_id, description, quantity, unit_price_cents, total_cents, position
+    FROM public.proposal_items
+   WHERE proposal_id = v_proposal.id
+   ORDER BY position;
+
+  UPDATE public.proposals
+     SET status = 'accepted', accepted_at = now()
+   WHERE id = v_proposal.id;
+
+  RETURN v_order_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.accept_proposal(uuid, uuid) TO service_role;
+
+
+-- ------------------------------------------------------------
+-- MIGRATION: 143_instance_and_agent_group_reply.sql
+-- ------------------------------------------------------------
+-- ============================================================
+-- 143_instance_and_agent_group_reply.sql
+--
+-- Permite configurar por instância (whatsapp_channels) e por agente
+-- (ai_agent_presets) a opção "Não responder dentro de grupos" (ignore_groups).
+-- Padrão: TRUE (não responde em grupos por segurança, podendo ser desativado).
+-- ============================================================
+
+ALTER TABLE public.whatsapp_channels
+  ADD COLUMN IF NOT EXISTS ignore_groups BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE public.ai_agent_presets
+  ADD COLUMN IF NOT EXISTS ignore_groups BOOLEAN NOT NULL DEFAULT true;
 
 
 -- ------------------------------------------------------------
