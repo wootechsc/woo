@@ -164,7 +164,7 @@ describe('POST /api/whatsapp/sync', () => {
     state.conversations = [];
   });
 
-  it('syncs only direct chats from WAHA into contacts and conversations', async () => {
+  it('syncs both direct chats and groups from WAHA into contacts and conversations', async () => {
     const { POST } = await import('./route');
     const req = new NextRequest('http://localhost:3000/api/whatsapp/sync', {
       method: 'POST',
@@ -174,16 +174,32 @@ describe('POST /api/whatsapp/sync', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
-    expect(body.synced).toBe(2);
+    expect(body.synced).toBe(4);
     expect(body.instances).toBe(2);
     expect(state.writeMessage).toHaveBeenCalledWith(expect.objectContaining({
       message_id: 'history-1', content_text: 'Histórico da sessão',
     }), { onConflict: 'conversation_id,message_id', ignoreDuplicates: true });
 
-    expect(state.contacts.some((c) => String(c.phone).includes('@g.us'))).toBe(false);
+    expect(state.contacts.some((c) => String(c.phone) === '120363405489123766@g.us' && c.company === 'Grupo WhatsApp')).toBe(true);
+    expect(state.contacts.some((c) => String(c.phone) === '5548999991111')).toBe(true);
 
-    // Verify conversation was created
-    expect(state.conversations).toHaveLength(1);
+    // Verify both direct and group conversations were created
+    expect(state.conversations).toHaveLength(2);
+  });
+
+  it('continues syncing remaining chats even if getChatMessages rejects on one chat', async () => {
+    const { wahaSessions } = await import('@/lib/whatsapp/providers/waha-provider');
+    vi.mocked(wahaSessions.getChatMessages).mockRejectedValueOnce(new Error('404 chat messages not found'));
+    const { POST } = await import('./route');
+    const req = new NextRequest('http://localhost:3000/api/whatsapp/sync', {
+      method: 'POST',
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.synced).toBe(4);
   });
 });
 

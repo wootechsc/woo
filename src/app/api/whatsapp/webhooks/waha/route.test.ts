@@ -586,4 +586,41 @@ describe('POST /api/whatsapp/webhooks/waha', () => {
     expect(res.status).toBe(200);
     expect(state.messages[0]).toMatchObject({ sender_type: 'agent', content_text: 'Minha resposta pelo celular no grupo' });
   });
+
+  it('persists inbound message when payload.message is a Baileys IMessage object and text is inside ephemeralMessage', async () => {
+    const res = await POST(
+      new NextRequest(
+        'http://localhost:2109/api/whatsapp/webhooks/waha',
+        {
+          method: 'POST',
+          headers: { 'x-waha-webhook-secret': 'test-secret-123' },
+          body: JSON.stringify({
+            event: 'message',
+            session: 'account_acct_1_vendas_01_aaaa1111',
+            payload: {
+              id: 'false_5548988003260@c.us_EPHEM1',
+              from: '5548988003260@c.us',
+              fromMe: false,
+              message: {
+                ephemeralMessage: {
+                  message: {
+                    extendedTextMessage: {
+                      text: 'Mensagem temporária em tempo real',
+                    },
+                  },
+                },
+              },
+              _data: {
+                pushName: 'Paulo',
+              },
+            },
+          }),
+        }
+      )
+    );
+
+    expect(res.status).toBe(200);
+    expect(state.contacts[0]).toMatchObject({ phone: '5548988003260', name: 'Paulo' });
+    expect(state.messages[0]).toMatchObject({ content_text: 'Mensagem temporária em tempo real' });
+  });
 });

@@ -73,7 +73,14 @@ function resolveContentType(
  * of the legacy `body` field.
  */
 function resolveMessageText(message: any): string | null {
-  const nested = message?._data?.message || message?.message || {};
+  const rawNested = message?._data?.message || message?.message || {};
+  const nested =
+    rawNested?.ephemeralMessage?.message ||
+    rawNested?.viewOnceMessage?.message ||
+    rawNested?.viewOnceMessageV2?.message ||
+    rawNested?.documentWithCaptionMessage?.message ||
+    rawNested?.editedMessage?.message?.protocolMessage?.editedMessage ||
+    rawNested;
   const candidates = [
     message?.body,
     typeof message?.text === 'string' ? message.text : null,
@@ -84,6 +91,9 @@ function resolveMessageText(message: any): string | null {
     nested?.imageMessage?.caption,
     nested?.videoMessage?.caption,
     nested?.documentMessage?.caption,
+    nested?.buttonsResponseMessage?.selectedDisplayText,
+    nested?.listResponseMessage?.title,
+    nested?.templateButtonReplyMessage?.selectedDisplayText,
   ];
 
   const value = candidates.find(
@@ -111,6 +121,16 @@ async function resolveSenderIdentity(
   message: any,
   fromMe = false
 ) {
+  const groupJidCandidate = [
+    message._data?.key?.remoteJid,
+    message.chatId,
+    fromMe ? message.to : message.from,
+    message.from,
+    message.to,
+  ].find((v) => isGroupJid(v));
+  if (groupJidCandidate) {
+    return { phone: String(groupJidCandidate), lid: null as string | null, isGroup: true };
+  }
   const rawFrom = String(
     message._data?.key?.remoteJid ||
       message.chatId ||
@@ -118,10 +138,6 @@ async function resolveSenderIdentity(
       message.from ||
       ''
   );
-  const isGroup = isGroupJid(rawFrom);
-  if (isGroup) {
-    return { phone: rawFrom, lid: null as string | null, isGroup: true };
-  }
 
   // In WAHA NOWEB (Baileys), when `remoteJid` is a Linked Identity (`@lid`),
   // the real phone JID (`@s.whatsapp.net` or `@c.us`) may arrive in
@@ -335,7 +351,11 @@ export async function POST(request: NextRequest) {
 
   // 2. Message processing (both inbound from contacts/groups and outbound from phone)
   const message =
-    inner.message && typeof inner.message === 'object' ? inner.message : inner;
+    inner.message &&
+    typeof inner.message === 'object' &&
+    ('from' in inner.message || 'chatId' in inner.message || '_data' in inner.message)
+      ? inner.message
+      : inner;
   const fromMe = Boolean(message.fromMe);
   const rawChatId =
     message._data?.key?.remoteJid ||
@@ -703,7 +723,16 @@ export async function POST(request: NextRequest) {
     }
 
     if (conversationId) {
-      const externalMessageId = message.id ? String(message.id) : null;
+      const externalMessageId =
+        typeof message.id === 'string'
+          ? message.id
+          : message.id && typeof message.id === 'object'
+            ? typeof message.id._serialized === 'string'
+              ? message.id._serialized
+              : typeof message.id.id === 'string'
+                ? message.id.id
+                : null
+            : null;
       const finalMediaUrl = hasMedia
         ? await resolveInboundMediaUrl(
             client,

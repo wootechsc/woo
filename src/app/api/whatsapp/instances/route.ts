@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
-import { wahaSessions, chatId } from '@/lib/whatsapp/providers/waha-provider';
+import { wahaSessions, chatId, type WahaSessionStatus } from '@/lib/whatsapp/providers/waha-provider';
 import { toConnectionState } from '@/lib/whatsapp/providers/waha-connection-state';
 import { checkAccountQuota } from '@/lib/platform/plan-quotas';
 
@@ -104,9 +104,42 @@ async function fetchInstanceProfilePicture(
   return null;
 }
 
+function expectedWahaWebhookUrl() {
+  const raw =
+    process.env.WAHA_WEBHOOK_URL ||
+    `${(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/+$/, '')}/api/whatsapp/webhooks/waha`;
+  try {
+    const url = new URL(raw);
+    url.searchParams.delete('secret');
+    return url.toString();
+  } catch {
+    return raw;
+  }
+}
+
+function needsWebhookSync(status?: WahaSessionStatus | null): boolean {
+  if (!status?.config) return false;
+  if (status.config.ignore?.groups === true) return true;
+  const webhooks = status.config.webhooks;
+  if (!Array.isArray(webhooks) || webhooks.length === 0) return true;
+  const expectedUrl = expectedWahaWebhookUrl().replace(/\/+$/, '');
+  return !webhooks.some((wh) => {
+    const urlMatches = typeof wh?.url === 'string' && wh.url.replace(/\/+$/, '') === expectedUrl;
+    const events = Array.isArray(wh?.events) ? wh.events : [];
+    return urlMatches && events.includes('message') && events.includes('message.any');
+  });
+}
+
 async function readInstance(name: string) {
   try {
     const status = await wahaSessions.status(name);
+    if (
+      toConnectionState(status.status) === 'connected' &&
+      needsWebhookSync(status) &&
+      typeof wahaSessions.update === 'function'
+    ) {
+      await wahaSessions.update(name).catch(() => null);
+    }
     let qrCode: string | null = null;
     if (String(status.status).toUpperCase().includes('SCAN')) {
       qrCode = await fetchQrDataUrl(name);

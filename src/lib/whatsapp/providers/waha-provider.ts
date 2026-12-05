@@ -444,6 +444,15 @@ export interface WahaSessionStatus {
   name: string;
   status: string;
   me?: { id?: string; lid?: string; pushName?: string };
+  config?: {
+    ignore?: {
+      groups?: boolean;
+    };
+    webhooks?: Array<{
+      url?: string;
+      events?: string[];
+    }>;
+  };
 }
 
 export const wahaSessions = {

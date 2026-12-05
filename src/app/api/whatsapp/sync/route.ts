@@ -51,6 +51,31 @@ interface SyncChatItem {
   };
 }
 
+function resolveSyncMessageText(entry: Record<string, any>): string | null {
+  const rawNested = entry?._data?.message || entry?.message || {};
+  const nested =
+    rawNested?.ephemeralMessage?.message ||
+    rawNested?.viewOnceMessage?.message ||
+    rawNested?.viewOnceMessageV2?.message ||
+    rawNested?.documentWithCaptionMessage?.message ||
+    rawNested;
+  const candidates = [
+    entry?.body,
+    typeof entry?.text === 'string' ? entry.text : null,
+    entry?.text?.body,
+    entry?.caption,
+    nested?.conversation,
+    nested?.extendedTextMessage?.text,
+    nested?.imageMessage?.caption,
+    nested?.videoMessage?.caption,
+    nested?.documentMessage?.caption,
+  ];
+  const found = candidates.find(
+    (c): c is string => typeof c === 'string' && c.trim().length > 0
+  );
+  return found?.trim() || null;
+}
+
 function toIsoTimestamp(ts?: number): string | null {
   if (!ts || !Number.isFinite(ts) || ts <= 0) return null;
   // WAHA timestamps are usually Unix seconds; convert to milliseconds if needed.
@@ -106,7 +131,7 @@ export async function POST(_request: NextRequest) {
     const validTo = requestedTo && !Number.isNaN(requestedTo.getTime()) ? requestedTo : null;
     const { data: channels, error: channelsError } = await db
       .from('whatsapp_channels')
-      .select('id,account_id,user_id,name,phone_number_id,connection_state,import_from,import_to')
+      .select('id,account_id,user_id,name,phone_number_id,connection_state,import_from,import_to,ai_agent_id,human_fallback_user_id')
       .eq('account_id', accountId)
       .eq('provider', 'waha')
       .eq('connection_state', 'connected')
@@ -158,12 +183,14 @@ export async function POST(_request: NextRequest) {
           });
         }
 
-        // Load chats, overview (contains names + lastMessage), contacts (contains
-        // pushname/pushName), and LID mappings in parallel.
-        const [chats, overviewChats, wahaContacts, wahaLids] = await Promise.all([
-          wahaSessions.getChats(sessionName),
+        // Load chats, overview (contains names + lastMessage), groups, contacts, and LID mappings in parallel.
+        const [chats, overviewChats, wahaGroups, wahaContacts, wahaLids] = await Promise.all([
+          wahaSessions.getChats(sessionName).catch(() => []),
           typeof wahaSessions.getChatsOverview === 'function'
             ? wahaSessions.getChatsOverview(sessionName, 100).catch(() => [])
+            : Promise.resolve([]),
+          typeof wahaSessions.getGroups === 'function'
+            ? wahaSessions.getGroups(sessionName).catch(() => [])
             : Promise.resolve([]),
           typeof wahaSessions.getContacts === 'function'
             ? wahaSessions.getContacts(sessionName).catch(() => [])
@@ -221,29 +248,42 @@ export async function POST(_request: NextRequest) {
           if (contact.number) registerContactName(contact.number, bestName);
         }
 
-        // Merge chats and overviewChats by ID so we keep pushName, picture, and lastMessage.
+        // Merge chats, overviewChats, and groups by ID so we keep pushName, subject, picture, and lastMessage.
         const chatMap = new Map<string, SyncChatItem>();
 
         for (const c of overviewChats || []) {
-          if (!c?.id || isGroupJid(c.id)) continue;
+          if (!c?.id || c.id === 'status@broadcast' || c.id.endsWith('@newsletter')) continue;
           chatMap.set(c.id, {
             id: c.id,
             name: c.name,
             picture: c.picture,
-            isGroup: false,
+            isGroup: isGroupJid(c.id),
             lastMessage: c.lastMessage,
           });
         }
 
         for (const c of chats || []) {
-          if (!c?.id || isGroupJid(c.id) || c.isGroup) continue;
+          if (!c?.id || c.id === 'status@broadcast' || c.id.endsWith('@newsletter')) continue;
           const existingItem = chatMap.get(c.id);
           chatMap.set(c.id, {
             id: c.id,
             name: existingItem?.name || c.name,
             pushName: c.pushName || c.pushname || existingItem?.pushName,
             picture: existingItem?.picture || c.picture,
-            isGroup: false,
+            isGroup: Boolean(c.isGroup || isGroupJid(c.id) || existingItem?.isGroup),
+            lastMessage: existingItem?.lastMessage,
+          });
+        }
+
+        for (const g of wahaGroups || []) {
+          if (!g?.id) continue;
+          const existingItem = chatMap.get(g.id);
+          chatMap.set(g.id, {
+            id: g.id,
+            name: g.subject || g.name || existingItem?.name,
+            pushName: existingItem?.pushName,
+            picture: existingItem?.picture || g.picture,
+            isGroup: true,
             lastMessage: existingItem?.lastMessage,
           });
         }
@@ -253,16 +293,17 @@ export async function POST(_request: NextRequest) {
         let individualContactLookups = 0;
 
         for (const item of chatMap.values()) {
-          if (!item.id || item.id === 'status@broadcast') continue;
+          if (!item.id || item.id === 'status@broadcast' || item.id.endsWith('@newsletter')) continue;
 
+          try {
           const isGroup = Boolean(item.isGroup || isGroupJid(item.id));
-          if (isGroup) continue;
-
-          const isLid = isLidJid(item.id);
+          const isLid = !isGroup && isLidJid(item.id);
           const legacyDigits = item.id.split('@')[0].split(':')[0].replace(/\D/g, '');
 
           let phone = '';
-          if (isLid) {
+          if (isGroup) {
+            phone = item.id;
+          } else if (isLid) {
             phone =
               lidToPhone.get(item.id.trim().toLowerCase()) ||
               lidToPhone.get(legacyDigits) ||
@@ -307,22 +348,25 @@ export async function POST(_request: NextRequest) {
                 )
               : null;
 
-          let resolvedPushName = pickPushName(
-            [
-              contactNameByKey.get(phone),
-              contactNameByKey.get(`${phone}@c.us`),
-              contactNameByKey.get(`${phone}@s.whatsapp.net`),
-              contactNameByKey.get(item.id.trim().toLowerCase()),
-              legacyDigits ? contactNameByKey.get(legacyDigits) : null,
-              item.pushName,
-              item.name,
-              lastMsgPushName,
-            ],
-            blockedNames
-          );
+          let resolvedPushName = isGroup
+            ? (item.name && item.name.trim() ? item.name.trim() : null)
+            : pickPushName(
+                [
+                  contactNameByKey.get(phone),
+                  contactNameByKey.get(`${phone}@c.us`),
+                  contactNameByKey.get(`${phone}@s.whatsapp.net`),
+                  contactNameByKey.get(item.id.trim().toLowerCase()),
+                  legacyDigits ? contactNameByKey.get(legacyDigits) : null,
+                  item.pushName,
+                  item.name,
+                  lastMsgPushName,
+                ],
+                blockedNames
+              );
 
           // Best-effort single-contact lookup when WAHA's bulk endpoints omitted pushName.
           if (
+            !isGroup &&
             !resolvedPushName &&
             individualContactLookups < 25 &&
             typeof wahaSessions.getContact === 'function'
@@ -341,15 +385,23 @@ export async function POST(_request: NextRequest) {
             }
           }
 
-          const displayName = resolvedPushName || phone;
+          const displayName = isGroup ? (resolvedPushName || 'Grupo WhatsApp') : (resolvedPushName || phone);
 
           // Check existing contact (both canonical phone and legacy LID phone).
           let contactId: string | null = null;
           let avatarUrl = item.picture || null;
 
-          const existingByPhone = await findExistingContact(db, accountId, phone).catch(
-            () => null
-          );
+          const existingByPhone = isGroup
+            ? (
+                await db
+                  .from('contacts')
+                  .select('*')
+                  .eq('account_id', accountId)
+                  .eq('phone', phone)
+                  .limit(1)
+                  .maybeSingle()
+              ).data
+            : await findExistingContact(db, accountId, phone).catch(() => null);
           const legacyLidContact =
             isLid && legacyDigits && legacyDigits !== phone
               ? (
@@ -412,7 +464,12 @@ export async function POST(_request: NextRequest) {
               lidDigits: isLid ? legacyDigits : null,
               channelName: channel.name,
             });
-            if (existingHasPlaceholder && (resolvedPushName || healedPhone)) {
+            if (isGroup) {
+              if (resolvedPushName && (existing.name !== displayName || existing.company !== 'Grupo WhatsApp')) {
+                updates.name = displayName;
+                updates.company = 'Grupo WhatsApp';
+              }
+            } else if (existingHasPlaceholder && (resolvedPushName || healedPhone)) {
               updates.name = displayName;
             }
             if (!existing.avatar_url && avatarUrl) {
@@ -421,9 +478,10 @@ export async function POST(_request: NextRequest) {
             await db.from('contacts').update(updates).eq('id', existing.id);
           } else {
             // If avatarUrl not in chat metadata, try profile picture
-            if (!avatarUrl) {
+            if (!avatarUrl && typeof wahaSessions.getProfilePicture === 'function') {
+              const picTarget = isGroup ? item.id : chatId(`${phone}@c.us`);
               const pic = await wahaSessions
-                .getProfilePicture(sessionName, chatId(`${phone}@c.us`))
+                .getProfilePicture(sessionName, picTarget)
                 .catch(() => null);
               if (pic?.profilePictureURL) {
                 avatarUrl = pic.profilePictureURL;
@@ -437,7 +495,7 @@ export async function POST(_request: NextRequest) {
                 user_id: ownerUserId,
                 phone,
                 name: displayName,
-                company: null,
+                company: isGroup ? 'Grupo WhatsApp' : null,
                 avatar_url: avatarUrl,
               })
               .select('id')
@@ -448,12 +506,10 @@ export async function POST(_request: NextRequest) {
 
           if (!contactId) continue;
 
+          const lastMsgText = lastMsg ? resolveSyncMessageText(lastMsg as Record<string, any>) : null;
           const lastMessageText =
-            typeof lastMsg?.body === 'string' && lastMsg.body.trim()
-              ? lastMsg.body.trim()
-              : lastMsg?.hasMedia
-                ? `[${lastMsg.type || 'media'}]`
-                : '';
+            lastMsgText ||
+            (lastMsg?.hasMedia ? `[${lastMsg.type || 'media'}]` : '');
           const lastMessageAt = toIsoTimestamp(lastMsg?.timestamp) || nowIso;
 
           // Check or create conversation
@@ -464,6 +520,10 @@ export async function POST(_request: NextRequest) {
             .eq('contact_id', contactId)
             .limit(1)
             .maybeSingle();
+
+          const defaultAssignedAgentId = channel.ai_agent_id
+            ? null
+            : channel.human_fallback_user_id || null;
 
           let conversationId = existingConv?.id ?? null;
           if (!conversationId) {
@@ -478,6 +538,7 @@ export async function POST(_request: NextRequest) {
                 last_message_text: lastMessageText,
                 last_message_at: lastMessageAt,
                 unread_count: 0,
+                assigned_agent_id: defaultAssignedAgentId,
               })
               .select('id')
               .single();
@@ -488,25 +549,39 @@ export async function POST(_request: NextRequest) {
               .update({
                 last_message_text: lastMessageText,
                 last_message_at: lastMessageAt,
+                channel_id: channel.id,
                 updated_at: nowIso,
               })
               .eq('id', conversationId);
           }
 
-          // Persist the latest overview message into `messages` if available so
-          // synced conversations immediately show history instead of appearing empty.
-          if (!conversationId) throw new Error('Falha ao localizar ou criar a conversa.');
+          // Persist recent messages into `messages` so synced conversations
+          // immediately show history instead of appearing empty.
+          if (!conversationId) {
+            continue;
+          }
           const importFrom = validFrom ?? (channel.import_from ? new Date(channel.import_from) : null);
           const importTo = validTo ?? (channel.import_to ? new Date(channel.import_to) : null);
-          const history = await wahaSessions.getChatMessages(sessionName, item.id, 100);
+          const historyLimit = importFrom || importTo ? 50 : 25;
+          const history =
+            typeof wahaSessions.getChatMessages === 'function'
+              ? await wahaSessions.getChatMessages(sessionName, item.id, historyLimit).catch(() => [])
+              : [];
           const recent = history.length ? history : lastMsg ? [lastMsg] : [];
           for (const entry of recent.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))) {
-            if (!entry.id || (!entry.body && !entry.hasMedia)) continue;
+            const entryText = resolveSyncMessageText(entry as Record<string, any>);
+            if (!entry.id || (!entryText && !entry.hasMedia)) continue;
             const entryDate = toIsoTimestamp(entry.timestamp);
             if (importFrom && entryDate && new Date(entryDate) < importFrom) continue;
             if (importTo && entryDate && new Date(entryDate) > importTo) continue;
             const mediaUrl = entry.mediaUrl || entry.media_url || null;
             const contentType = entry.type === 'image' ? 'image' : entry.type === 'video' ? 'video' : entry.type === 'audio' || entry.type === 'ptt' ? 'audio' : entry.hasMedia ? 'document' : 'text';
+            const entryMsgId =
+              typeof entry.id === 'string'
+                ? entry.id
+                : (entry.id as { _serialized?: string; id?: string })?._serialized ||
+                  (entry.id as { id?: string })?.id ||
+                  String(entry.id);
             const { error } = await db
               .from('messages')
               .upsert(
@@ -514,10 +589,10 @@ export async function POST(_request: NextRequest) {
                   conversation_id: conversationId,
                   sender_type: entry.fromMe ? 'agent' : 'customer',
                   content_type: contentType,
-                  content_text: entry.body || '[Mídia]',
+                  content_text: entryText || '[Mídia]',
                   media_url: mediaUrl ? (mediaUrl.startsWith('http') ? mediaUrl : `/api/whatsapp/media/waha/${mediaUrl.replace(/^\/api\/files\//, '')}`) : null,
                   media_type: entry.mimetype || null,
-                  message_id: entry.id,
+                  message_id: entryMsgId,
                   status: 'delivered',
                   created_at: entryDate || lastMessageAt,
                   metadata: {
@@ -525,15 +600,21 @@ export async function POST(_request: NextRequest) {
                     channel_id: channel.id,
                     channel_name: channel.name,
                     resolved_phone: phone,
+                    is_group: isGroup,
                     synced: true,
                   },
                 },
                 { onConflict: 'conversation_id,message_id', ignoreDuplicates: true }
               );
-            if (error) throw new Error(`Falha ao gravar o histórico (${error.code}).`);
+            if (error) {
+              console.warn('[WhatsApp Sync] message upsert warning:', error.code, error.message);
+            }
           }
 
           syncedCount++;
+          } catch (chatErr) {
+            console.warn(`[WhatsApp Sync] Skipped chat ${item.id}:`, chatErr instanceof Error ? chatErr.message : chatErr);
+          }
         }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);

@@ -100,6 +100,7 @@ export function ConversationList({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [channels, setChannels] = useState<InboxChannel[]>([]);
   const [selectedChannelId, setSelectedChannelId] = useState<string>("all");
@@ -160,10 +161,12 @@ export function ConversationList({
           hint: error.hint,
           code: error.code,
         });
+        setFetchError(error.message || "Erro ao carregar conversas");
         setLoading(false);
         return;
       }
 
+      setFetchError(null);
       onConversationsLoadedRef.current(normalizeConversations(data ?? []));
       setLoading(false);
     })();
@@ -719,9 +722,27 @@ export function ConversationList({
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
+        ) : fetchError ? (
+          <div className="px-4 py-12 text-center space-y-2">
+            <p className="text-sm text-destructive">Erro ao carregar conversas</p>
+            <p className="text-xs text-muted-foreground">{fetchError}</p>
+          </div>
         ) : filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center">
+          <div className="px-4 py-12 text-center space-y-3">
             <p className="text-sm text-muted-foreground">{t("noConversations")}</p>
+            {!search.trim() && filter === "all" && selectedChannelId === "all" && !hasContactFilters && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSyncWhatsApp}
+                disabled={syncing}
+                className="gap-1.5 text-xs"
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+                {syncing ? "Sincronizando..." : "Sincronizar conversas e grupos"}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex flex-col">
